@@ -659,7 +659,7 @@ input.npc-edit-field { height: 1.7em; }
   cursor: none;
 }
 
-.map-marker.editable { cursor: move; }
+.map-marker.editable { cursor: url('/move.cur'), move; }
 
 .map-marker.dragging {
   transform: translate(-50%, -50%) scale(1.35);
@@ -838,7 +838,7 @@ input.npc-edit-field { height: 1.7em; }
 }
 .map-loc-label.editable {
   pointer-events: all;
-  cursor: move;
+  cursor: url('/move.cur'), move;
   outline: 1px dashed rgba(212,160,23,0.5);
   padding: 2px 4px;
 }

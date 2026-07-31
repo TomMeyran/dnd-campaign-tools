@@ -617,7 +617,7 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
 #map-area.edit-mode .marker .marker-seal        { opacity: 1; }
 #map-area.edit-mode .marker:hover               { filter: drop-shadow(0 0 6px var(--seal-gold)); z-index: 20; }
 #map-area.edit-mode .marker.active              { filter: drop-shadow(0 0 10px var(--seal-gold)); z-index: 30; }
-#map-area.edit-mode .marker.edit-dragging       { cursor: move !important; z-index: 50; }
+#map-area.edit-mode .marker.edit-dragging       { cursor: url('/move.cur'), move !important; z-index: 50; }
 
 .marker-label.show { opacity: 1; }
 
