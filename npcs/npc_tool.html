@@ -140,7 +140,7 @@ body { background: #1a0a00; font-family: 'Crimson Pro', serif; color: var(--ink)
 .spell-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
 .spell-chip { display: flex; align-items: center; gap: 4px; background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 11px; padding: 1px 4px 1px 9px; font-size: 0.7rem; color: var(--ink); }
 .spell-chip.unknown { opacity: 0.75; border-style: dashed; }
-.spell-chip-name { font-family: 'Cinzel', serif; cursor: help; }
+.spell-chip-name { font-family: 'Cinzel', serif; cursor: url('/help.cur'), help; }
 .spell-roll-btn { border: 1px solid rgba(0,0,0,0.18); border-radius: 8px; cursor: url('/link.cur'), pointer; font-size: 0.63rem; line-height: 1; padding: 2px 6px; font-family: 'Cinzel', serif; }
 .spell-roll-btn.dmg { background: #7a2a2a; color: #ffd9d9; }
 .spell-roll-btn.dmg:hover { background: #9a3a3a; }
@@ -232,7 +232,7 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .cls-add { align-self: flex-start; margin-top: 1px; font-family: 'Cinzel', serif; font-size: 0.66rem; letter-spacing: 0.04em; padding: 3px 10px; background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 3px; color: var(--ink2); cursor: url('/link.cur'), pointer; }
 .cls-add:hover { background: var(--parchment3); color: var(--ink); }
 .cls-summary { font-family: 'Crimson Pro', serif; font-size: 0.68rem; color: var(--ink3); margin-top: 2px; }
-.cls-prereq-warn { color: #b5852a; cursor: help; }
+.cls-prereq-warn { color: #b5852a; cursor: url('/help.cur'), help; }
 
 /* Per-class spell DC (multiclass casters with different abilities) */
 .per-class-dc { background: rgba(60,90,180,0.06); border: 1px solid rgba(90,130,210,0.3); border-radius: 4px; padding: 5px 8px; margin-bottom: 0.75rem; }
@@ -479,7 +479,7 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .eq-table td { padding:2px 3px;border-bottom:1px solid rgba(232,200,152,0.35);vertical-align:middle; }
 .eq-table tr:hover td { background:rgba(200,110,30,0.04); }
 /* Auto-computed weapon to-hit (read-only): ability mod + proficiency. */
-.eq-tohit { font-family:'Cinzel',serif;font-size:0.82rem;font-weight:600;color:var(--orange);font-variant-numeric:tabular-nums;padding:0 4px;cursor:help; }
+.eq-tohit { font-family:'Cinzel',serif;font-size:0.82rem;font-weight:600;color:var(--orange);font-variant-numeric:tabular-nums;padding:0 4px;cursor:url('/help.cur'), help; }
 .eq-table input[type=text],.eq-table input[type=number] { background:transparent;border:1px solid transparent;color:var(--ink);font-family:'Crimson Pro',serif;font-size:0.82rem;padding:2px 4px;border-radius:2px;width:100%; }
 .eq-table input[type=text]:focus,.eq-table input[type=number]:focus { outline:none;border-color:var(--orange);background:rgba(255,250,240,0.95); }
 .eq-table select { background:transparent;border:1px solid transparent;color:var(--ink);font-family:'Crimson Pro',serif;font-size:0.82rem;padding:2px 2px;border-radius:2px;cursor:url('/link.cur'), pointer;width:100%; }
@@ -501,7 +501,7 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .ifx-view-mod { font-size:0.8rem;color:var(--ink);background:#fffdf8;border:1px solid var(--parchment3);border-radius:4px;padding:3px 7px; }
 .ifx-view-text { font-family:'Crimson Pro',serif;font-size:0.82rem;color:var(--ink);white-space:pre-wrap;padding:2px 2px; }
 /* Applied-effects: a boosted computed field gets a subtle marker + source tooltip */
-.eff-boosted { color:var(--orange2)!important;font-weight:700;cursor:help; }
+.eff-boosted { color:var(--orange2)!important;font-weight:700;cursor:url('/help.cur'), help; }
 /* Item-effects summary panel under the combat block */
 .item-fx-summary { margin-top:0.6rem;padding:6px 9px;background:rgba(200,110,30,0.08);border:1px solid rgba(200,110,30,0.25);border-radius:5px;font-size:0.78rem; }
 .item-fx-summary .ifx-title { font-family:'Cinzel',serif;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--ink3);margin-bottom:4px; }
@@ -518,7 +518,7 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .condition-add-sel { font-family:'Crimson Pro',serif;font-size:0.76rem;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8;color:var(--ink2);padding:2px 5px;cursor:url('/link.cur'), pointer;max-width:170px; }
 .conditions-chips { display:flex;flex-wrap:wrap;gap:5px;min-height:4px; }
 .conditions-chips:empty::after { content:'None active';font-size:0.72rem;font-style:italic;color:var(--ink3); }
-.condition-chip { display:inline-flex;align-items:center;gap:5px;font-family:'Cinzel',serif;font-size:0.66rem;letter-spacing:0.03em;padding:2px 4px 2px 7px;border-radius:11px;background:rgba(120,60,140,0.16);border:1px solid rgba(120,60,140,0.45);color:#7a3a8a;cursor:help; }
+.condition-chip { display:inline-flex;align-items:center;gap:5px;font-family:'Cinzel',serif;font-size:0.66rem;letter-spacing:0.03em;padding:2px 4px 2px 7px;border-radius:11px;background:rgba(120,60,140,0.16);border:1px solid rgba(120,60,140,0.45);color:#7a3a8a;cursor:url('/help.cur'), help; }
 .condition-chip .cond-dot { width:8px;height:8px;border-radius:50%;flex-shrink:0;box-shadow:0 0 0 1px rgba(0,0,0,0.2); }
 .condition-chip .cond-remove { background:none;border:none;color:inherit;cursor:url('/link.cur'), pointer;font-size:0.8rem;line-height:1;opacity:0.6;padding:0 2px; }
 .condition-chip .cond-remove:hover { opacity:1; }
