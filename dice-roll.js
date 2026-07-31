@@ -326,11 +326,11 @@
     // never covering the panels stacked above it regardless of how many rolls are logged.
     '#dr-panel.dr-collapsed .dr-panel-inner{display:none}',
     '#dr-panel.dr-collapsed #dr-handle{align-self:flex-end;height:120px}',
-    '#dr-handle{align-self:stretch;width:34px;border:none;border-radius:6px 0 0 6px;background:#2a1e0c;color:#e8c96a;cursor:url(\'/link.cur\'), pointer;font-size:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px 0;box-shadow:-2px 0 10px rgba(0,0,0,.4)}',
+    '#dr-handle{align-self:stretch;width:34px;border:none;border-radius:6px 0 0 6px;background:#2a1e0c;color:#e8c96a;cursor:url(\'/art/link.cur\'), pointer;font-size:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px 0;box-shadow:-2px 0 10px rgba(0,0,0,.4)}',
     '#dr-handle span{writing-mode:vertical-rl;text-orientation:upright;font-size:9px;letter-spacing:2px;color:#b8924a}',
     '.dr-panel-inner{width:270px;max-height:60vh;background:#140f06;border:1px solid #3a2a0a;border-right:none;border-radius:6px 0 0 6px;display:flex;flex-direction:column;box-shadow:-4px 0 24px rgba(0,0,0,.5)}',
     '.dr-panel-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#0e0a04;color:#e8c96a;font-family:Cinzel,serif;font-size:.8rem;letter-spacing:.06em;border-bottom:1px solid #3a2a0a}',
-    '#dr-clear{background:none;border:1px solid #3a2a0a;color:#8a6a30;border-radius:3px;font-size:.6rem;padding:2px 7px;cursor:url(\'/link.cur\'), pointer;letter-spacing:.05em}',
+    '#dr-clear{background:none;border:1px solid #3a2a0a;color:#8a6a30;border-radius:3px;font-size:.6rem;padding:2px 7px;cursor:url(\'/art/link.cur\'), pointer;letter-spacing:.05em}',
     '#dr-clear:hover{color:#e8c96a;border-color:#6a4a10}',
     '.dr-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:5px}',
     '.dr-entry{background:#1c1509;border:1px solid #2e2410;border-left:3px solid #6a5a2a;border-radius:4px;padding:5px 8px}',
@@ -352,17 +352,17 @@
     '.dr-e-detail{font-family:Consolas,monospace;font-size:.62rem;color:#7f7050;margin-top:2px;word-break:break-word}',
     '.dr-e-extra{font-size:.66rem;color:#9a8a5a;font-style:italic;margin-top:2px}',
     // trigger + mode colours
-    '.dr-trigger{cursor:url(\'/link.cur\'), pointer;border-radius:3px;transition:background .1s,color .1s;position:relative}',
+    '.dr-trigger{cursor:url(\'/art/link.cur\'), pointer;border-radius:3px;transition:background .1s,color .1s;position:relative}',
     '.dr-trigger:hover{background:rgba(212,160,23,.18);box-shadow:0 0 0 1px rgba(212,160,23,.4)}',
     '.dr-mode-adv{color:#2f8f47 !important;box-shadow:0 0 0 1px rgba(47,143,71,.6)}',
     '.dr-mode-disadv{color:#b6433f !important;box-shadow:0 0 0 1px rgba(182,67,63,.6)}',
     '.dr-mode-menu{position:fixed;z-index:4100;background:#140f06;border:1px solid #3a2a0a;border-radius:5px;box-shadow:0 6px 20px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}',
-    '.dr-mode-opt{background:none;border:none;text-align:left;padding:6px 14px;font-family:Cinzel,serif;font-size:.7rem;letter-spacing:.04em;cursor:url(\'/link.cur\'), pointer;color:#cbbfa0;white-space:nowrap}',
+    '.dr-mode-opt{background:none;border:none;text-align:left;padding:6px 14px;font-family:Cinzel,serif;font-size:.7rem;letter-spacing:.04em;cursor:url(\'/art/link.cur\'), pointer;color:#cbbfa0;white-space:nowrap}',
     '.dr-mode-opt:hover{background:rgba(212,160,23,.15)}',
     '.dr-mode-opt-adv{color:#3f9d54}.dr-mode-opt-disadv{color:#c85a56}',
     '.dr-mode-opt-hidden{color:#7fa0c0}',
     // small round "use" buttons the host tools reuse
-    '.dr-use-btn{background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:3px;font-size:.62rem;letter-spacing:.04em;padding:2px 8px;cursor:url(\'/link.cur\'), pointer;font-family:Cinzel,serif}',
+    '.dr-use-btn{background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:3px;font-size:.62rem;letter-spacing:.04em;padding:2px 8px;cursor:url(\'/art/link.cur\'), pointer;font-family:Cinzel,serif}',
     '.dr-use-btn:hover{background:#3a2a10;color:#fff}'
   ].join('\n');
 

@@ -11,8 +11,8 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 /* Custom arrow; inherited by everything. Clickable elements override
-   with url('/link.cur'), pointer. Paths are root-absolute. */
-html,body{cursor:url('/pointer.cur'), default}
+   with url('/art/link.cur'), pointer. Paths are root-absolute. */
+html,body{cursor:url('/art/pointer.cur'), default}
 /* On-map label face for the party marker (served locally; same as the atlas). */
 @font-face {
   font-family: 'Tribal Garamond';
@@ -128,7 +128,7 @@ body {
   border-left: 3px solid transparent;
   padding: 0.6rem 1.2rem 0.6rem 1rem;
   text-align: left;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: all 0.15s;
   display: flex;
   align-items: flex-start;
@@ -178,7 +178,7 @@ body {
   border: none;
   color: #5a3010;
   padding: 0 0.55rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   font-size: 1rem;
   line-height: 1;
   opacity: 0;
@@ -200,7 +200,7 @@ body {
   align-items: center;
   border-left: 3px solid transparent;
   transition: background 0.15s, border-color 0.15s;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
 }
 .loc-sb-item:hover { background: rgba(160,128,64,0.1); }
 .loc-sb-item.active { background: rgba(180,130,20,0.14); border-left-color: var(--gold2); }
@@ -210,7 +210,7 @@ body {
   border: none;
   color: #7a5030;
   font-size: 0.85rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   opacity: 0;
   padding: 0 2px;
   line-height: 1;
@@ -253,7 +253,7 @@ body {
   display: flex;
   align-items: center;
   gap: 1rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   user-select: none;
 }
 
@@ -329,7 +329,7 @@ body {
   border: 1px solid var(--parchment3);
   border-radius: 3px;
   overflow: hidden;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: box-shadow 0.15s;
 }
 
@@ -365,12 +365,12 @@ body {
 .npc-zoom-window { position: relative; background: #1a1208; border: 1px solid var(--parchment3); border-radius: 6px; box-shadow: 0 16px 60px rgba(0,0,0,0.85); display: flex; flex-direction: column; max-width: 90vw; max-height: 88vh; width: 680px; }
 .npc-zoom-titlebar { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem; background: #0f0c06; border-bottom: 1px solid var(--parchment3); flex-shrink: 0; }
 .npc-zoom-title { font-family: 'Cinzel', serif; font-size: 0.72rem; color: var(--ink); flex: 1; letter-spacing: 0.08em; }
-.npc-zoom-close { background: none; border: none; color: var(--ink3); cursor: url('/link.cur'), pointer; font-size: 0.9rem; padding: 2px 6px; border-radius: 2px; transition: color 0.12s; line-height: 1; }
+.npc-zoom-close { background: none; border: none; color: var(--ink3); cursor: url('/art/link.cur'), pointer; font-size: 0.9rem; padding: 2px 6px; border-radius: 2px; transition: color 0.12s; line-height: 1; }
 .npc-zoom-close:hover { color: var(--ink); }
 .npc-zoom-controls { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.75rem; background: rgba(0,0,0,0.15); border-bottom: 1px solid var(--parchment3); flex-shrink: 0; }
 .npc-zoom-pct { font-family: 'Cinzel', serif; font-size: 0.7rem; color: var(--ink2); min-width: 38px; text-align: center; }
-.npc-zoom-slider { flex: 1; accent-color: var(--ink3); cursor: url('/link.cur'), pointer; }
-.npc-zoom-step { background: var(--parchment2); border: 1px solid var(--parchment3); color: var(--ink2); font-family: 'Cinzel', serif; font-size: 0.8rem; width: 26px; height: 26px; border-radius: 3px; cursor: url('/link.cur'), pointer; display: flex; align-items: center; justify-content: center; padding: 0; transition: background 0.12s; flex-shrink: 0; }
+.npc-zoom-slider { flex: 1; accent-color: var(--ink3); cursor: url('/art/link.cur'), pointer; }
+.npc-zoom-step { background: var(--parchment2); border: 1px solid var(--parchment3); color: var(--ink2); font-family: 'Cinzel', serif; font-size: 0.8rem; width: 26px; height: 26px; border-radius: 3px; cursor: url('/art/link.cur'), pointer; display: flex; align-items: center; justify-content: center; padding: 0; transition: background 0.12s; flex-shrink: 0; }
 .npc-zoom-step:hover { background: var(--parchment3); }
 .npc-zoom-viewport { overflow: auto; flex: 1; display: flex; align-items: flex-start; justify-content: flex-start; padding: 1rem; min-height: 0; }
 .npc-zoom-img { display: block; transition: width 0.15s, height 0.15s; }
@@ -517,7 +517,7 @@ input.npc-edit-field { height: 1.7em; }
   background: none;
   border: none;
   color: var(--ink3);
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   font-size: 0.7rem;
   padding: 2px 5px;
   opacity: 0.35;
@@ -659,7 +659,7 @@ input.npc-edit-field { height: 1.7em; }
   cursor: none;
 }
 
-.map-marker.editable { cursor: url('/move.cur'), move; }
+.map-marker.editable { cursor: url('/art/move.cur'), move; }
 
 .map-marker.dragging {
   transform: translate(-50%, -50%) scale(1.35);
@@ -673,7 +673,7 @@ input.npc-edit-field { height: 1.7em; }
   background: #d43f3f;
   border: 2px solid #fff;
   transform: translate(-50%, -50%);
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: transform 0.15s, opacity 0.15s;
 }
 
@@ -758,10 +758,10 @@ input.npc-edit-field { height: 1.7em; }
 .tkp-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
 .tkp-window { position: relative; width: min(520px, 92vw); max-height: 82vh; display: flex; flex-direction: column; background: #17110a; border: 1px solid #4a3410; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,.6); }
 .tkp-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #4a3410; font-family: 'Cinzel', serif; color: #f0d68a; }
-.tkp-close { background: none; border: none; color: #a88a4a; font-size: 1.1rem; cursor: url('/link.cur'), pointer; }
+.tkp-close { background: none; border: none; color: #a88a4a; font-size: 1.1rem; cursor: url('/art/link.cur'), pointer; }
 .tkp-search { margin: 12px 16px 6px; padding: 7px 10px; background: #0e0a04; border: 1px solid #4a3410; color: #f2e8cc; border-radius: 4px; font-family: 'Crimson Pro', serif; font-size: 0.9rem; }
 .tkp-list { overflow-y: auto; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 3px; }
-.tkp-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 4px; cursor: url('/link.cur'), pointer; color: #e8d9b0; font-family: 'Crimson Pro', serif; }
+.tkp-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 4px; cursor: url('/art/link.cur'), pointer; color: #e8d9b0; font-family: 'Crimson Pro', serif; }
 .tkp-item:hover { background: rgba(200,146,42,.14); }
 .tkp-item img, .tkp-item .tkp-noimg { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid #6a4a10; background: #2a1e0c; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-family: 'Cinzel', serif; color: #f0d68a; }
 .tkp-item-name { font-size: 0.9rem; }
@@ -838,7 +838,7 @@ input.npc-edit-field { height: 1.7em; }
 }
 .map-loc-label.editable {
   pointer-events: all;
-  cursor: url('/move.cur'), move;
+  cursor: url('/art/move.cur'), move;
   outline: 1px dashed rgba(212,160,23,0.5);
   padding: 2px 4px;
 }
@@ -919,7 +919,7 @@ input.npc-edit-field { height: 1.7em; }
   align-items: center;
   gap: 0.55rem;
   padding: 0.5rem 0.8rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   border-bottom: 1px solid rgba(212,160,23,0.1);
   transition: background 0.1s;
 }
@@ -981,7 +981,7 @@ input.npc-edit-field { height: 1.7em; }
 
 .map-marker.disabled {
   opacity: 0.25;
-  cursor: url('/pointer.cur'), default;
+  cursor: url('/art/pointer.cur'), default;
 }
 
 /* ── BUTTONS ── */
@@ -993,7 +993,7 @@ input.npc-edit-field { height: 1.7em; }
   font-size: 0.72rem;
   padding: 4px 8px;
   border-radius: 2px;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: all 0.15s;
   white-space: nowrap;
 }
@@ -1026,7 +1026,7 @@ input.npc-edit-field { height: 1.7em; }
   letter-spacing: 0.05em;
   padding: 4px 8px;
   border-radius: 2px;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   outline: none;
   flex-shrink: 0;
 }
@@ -1043,7 +1043,7 @@ input.npc-edit-field { height: 1.7em; }
   text-transform: uppercase;
   padding: 4px 10px;
   border-radius: 2px;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: all 0.15s;
 }
 
@@ -1083,7 +1083,7 @@ input.npc-edit-field { height: 1.7em; }
   letter-spacing: 0.04em;
   padding: 3px 8px;
   border-radius: 2px;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: all 0.15s;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1106,7 +1106,7 @@ input.npc-edit-field { height: 1.7em; }
 
 .npc-player-btn:disabled {
   opacity: 0.3;
-  cursor: url('/pointer.cur'), default;
+  cursor: url('/art/pointer.cur'), default;
   pointer-events: none;
 }
 
@@ -1135,7 +1135,7 @@ input.npc-edit-field { height: 1.7em; }
   font-size: 0.72rem;
   letter-spacing: 0.05em;
   padding: 0.5rem 0.85rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   transition: background 0.1s;
 }
 .map-action-menu-item:last-child { border-bottom: none; }
@@ -1145,7 +1145,7 @@ input.npc-edit-field { height: 1.7em; }
   border: none;
   color: var(--gold2);
   font-size: 2.2rem;
-  cursor: url('/link.cur'), pointer;
+  cursor: url('/art/link.cur'), pointer;
   padding: 0 6px;
   line-height: 1;
   opacity: 0.75;
@@ -1216,7 +1216,7 @@ input.npc-edit-field { height: 1.7em; }
 
 /* ── MAIN TAB BAR (Map / Lore) ── */
 .map-main-tab-bar { display:flex; gap:0; border-bottom:2px solid var(--parchment3); margin-bottom:1.5rem; }
-.map-main-tab-btn { font-family:'Cinzel',serif; font-size:0.78rem; font-weight:600; letter-spacing:0.06em; padding:0.5rem 1.4rem; background:none; border:none; border-bottom:3px solid transparent; margin-bottom:-2px; cursor:url('/link.cur'), pointer; color:var(--ink3); transition:color 0.15s, border-color 0.15s; }
+.map-main-tab-btn { font-family:'Cinzel',serif; font-size:0.78rem; font-weight:600; letter-spacing:0.06em; padding:0.5rem 1.4rem; background:none; border:none; border-bottom:3px solid transparent; margin-bottom:-2px; cursor:url('/art/link.cur'), pointer; color:var(--ink3); transition:color 0.15s, border-color 0.15s; }
 .map-main-tab-btn:hover { color:var(--gold2); }
 .map-main-tab-btn.active { color:var(--gold2); border-bottom-color:var(--gold2); }
 .map-main-pane { display:none; }
@@ -1235,27 +1235,27 @@ input.npc-edit-field { height: 1.7em; }
 .note-value-input:hover { border-color:rgba(180,100,30,0.3); background:rgba(255,248,235,0.55); }
 .note-value-input:focus { outline:none; border-color:var(--gold); background:rgba(255,248,235,0.9); }
 .note-attach-row { margin-top:0.5rem; }
-.note-att-add { font-family:'Cinzel',serif; font-size:0.62rem; letter-spacing:0.05em; padding:3px 9px; border-radius:3px; cursor:url('/link.cur'), pointer; border:1px dashed var(--parchment3); background:rgba(255,248,235,0.4); color:var(--ink3); transition:all 0.12s; }
+.note-att-add { font-family:'Cinzel',serif; font-size:0.62rem; letter-spacing:0.05em; padding:3px 9px; border-radius:3px; cursor:url('/art/link.cur'), pointer; border:1px dashed var(--parchment3); background:rgba(255,248,235,0.4); color:var(--ink3); transition:all 0.12s; }
 .note-att-add:hover { border-color:var(--gold); color:var(--gold); background:rgba(255,248,235,0.7); }
 .note-att { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; }
 .note-att-thumb { max-height:88px; max-width:140px; border-radius:4px; border:1px solid var(--parchment3); cursor:zoom-in; display:block; object-fit:cover; }
 .note-att-pdf { font-family:'Cinzel',serif; font-size:0.72rem; color:var(--red); text-decoration:none; border:1px solid rgba(180,40,40,0.35); border-radius:3px; padding:4px 9px; background:rgba(180,40,40,0.06); }
 .note-att-pdf:hover { background:rgba(180,40,40,0.14); }
-.note-att-remove { font-family:'Cinzel',serif; font-size:0.58rem; letter-spacing:0.05em; padding:2px 7px; border-radius:3px; cursor:url('/link.cur'), pointer; border:1px solid transparent; background:none; color:var(--ink3); opacity:0.75; }
+.note-att-remove { font-family:'Cinzel',serif; font-size:0.58rem; letter-spacing:0.05em; padding:2px 7px; border-radius:3px; cursor:url('/art/link.cur'), pointer; border:1px solid transparent; background:none; color:var(--ink3); opacity:0.75; }
 .note-att-remove:hover { opacity:1; color:var(--red); border-color:rgba(180,40,40,0.4); background:rgba(180,40,40,0.1); }
-.send-players-btn { font-family:'Cinzel',serif; font-size:0.6rem; letter-spacing:0.05em; padding:2px 9px; border-radius:3px; cursor:url('/link.cur'), pointer; white-space:nowrap; border:1px solid rgba(180,60,60,0.6); background:rgba(180,60,60,0.14); color:#c85a5a; transition:all 0.12s; }
+.send-players-btn { font-family:'Cinzel',serif; font-size:0.6rem; letter-spacing:0.05em; padding:2px 9px; border-radius:3px; cursor:url('/art/link.cur'), pointer; white-space:nowrap; border:1px solid rgba(180,60,60,0.6); background:rgba(180,60,60,0.14); color:#c85a5a; transition:all 0.12s; }
 .send-players-btn.sent { border-color:rgba(60,160,80,0.8); background:rgba(60,160,80,0.22); color:#3f8f57; }
-.note-remove-btn { background:none; border:1px solid transparent; border-radius:3px; color:var(--ink3); cursor:url('/link.cur'), pointer; font-size:0.8rem; opacity:0.7; transition:all 0.12s; padding:1px 6px; }
+.note-remove-btn { background:none; border:1px solid transparent; border-radius:3px; color:var(--ink3); cursor:url('/art/link.cur'), pointer; font-size:0.8rem; opacity:0.7; transition:all 0.12s; padding:1px 6px; }
 .note-remove-btn:hover { opacity:1; color:var(--red); border-color:rgba(180,40,40,0.4); background:rgba(180,40,40,0.1); }
-.add-note-btn { background:rgba(180,130,20,0.08); border:1px dashed rgba(180,130,20,0.35); color:var(--ink3); font-family:'Cinzel',serif; font-size:0.72rem; padding:0.55rem 0; border-radius:3px; cursor:url('/link.cur'), pointer; width:100%; text-align:center; transition:all 0.15s; margin-top:0.5rem; }
+.add-note-btn { background:rgba(180,130,20,0.08); border:1px dashed rgba(180,130,20,0.35); color:var(--ink3); font-family:'Cinzel',serif; font-size:0.72rem; padding:0.55rem 0; border-radius:3px; cursor:url('/art/link.cur'), pointer; width:100%; text-align:center; transition:all 0.15s; margin-top:0.5rem; }
 .add-note-btn:hover { background:rgba(180,130,20,0.18); border-color:var(--gold); color:var(--ink); }
 /* ── PER-MAP MIGRATE DROPDOWN ── */
 .mig-wrap { position:relative; display:inline-flex; }
-.mig-toggle { background:none; border:1px solid rgba(180,100,30,0.35); border-radius:3px; color:var(--ink3); cursor:url('/link.cur'), pointer; font-size:1rem; padding:2px 6px; line-height:1.2; transition:all 0.12s; }
+.mig-toggle { background:none; border:1px solid rgba(180,100,30,0.35); border-radius:3px; color:var(--ink3); cursor:url('/art/link.cur'), pointer; font-size:1rem; padding:2px 6px; line-height:1.2; transition:all 0.12s; }
 .mig-toggle:hover { border-color:var(--gold); color:var(--gold); background:rgba(180,130,20,0.1); }
 .mig-menu { position:absolute; right:0; top:100%; z-index:120; background:var(--parchment2); border:1px solid var(--parchment3); border-radius:4px; box-shadow:0 4px 16px rgba(0,0,0,0.5); min-width:110px; display:none; flex-direction:column; }
 .mig-menu.open { display:flex; }
-.mig-item { font-family:'Cinzel',serif; font-size:0.65rem; letter-spacing:0.04em; padding:0.4rem 0.75rem; background:none; border:none; color:var(--ink2); cursor:url('/link.cur'), pointer; text-align:left; white-space:nowrap; transition:background 0.1s; }
+.mig-item { font-family:'Cinzel',serif; font-size:0.65rem; letter-spacing:0.04em; padding:0.4rem 0.75rem; background:none; border:none; color:var(--ink2); cursor:url('/art/link.cur'), pointer; text-align:left; white-space:nowrap; transition:background 0.1s; }
 .mig-item:hover { background:rgba(180,130,20,0.15); color:var(--ink); }
 .mig-item.mig-remove:hover { color:var(--red); background:rgba(180,40,40,0.1); }
 /* ── MIGRATE MODAL ── */
@@ -1264,9 +1264,9 @@ input.npc-edit-field { height: 1.7em; }
 .migrate-backdrop { position:absolute; inset:0; background:rgba(0,0,0,0.6); }
 .migrate-dialog { position:relative; background:var(--parchment); border:1px solid var(--parchment3); border-radius:6px; box-shadow:0 8px 32px rgba(0,0,0,0.6); padding:1.4rem 1.6rem; min-width:260px; max-width:360px; }
 .migrate-title { font-family:'Cinzel',serif; font-size:0.82rem; font-weight:600; letter-spacing:0.06em; color:var(--ink); margin-bottom:0.9rem; }
-.migrate-map-btn { display:block; width:100%; font-family:'Cinzel',serif; font-size:0.72rem; letter-spacing:0.04em; padding:0.5rem 0.75rem; background:none; border:1px solid rgba(180,130,20,0.3); border-radius:3px; color:var(--ink2); cursor:url('/link.cur'), pointer; text-align:left; margin-bottom:0.4rem; transition:all 0.12s; }
+.migrate-map-btn { display:block; width:100%; font-family:'Cinzel',serif; font-size:0.72rem; letter-spacing:0.04em; padding:0.5rem 0.75rem; background:none; border:1px solid rgba(180,130,20,0.3); border-radius:3px; color:var(--ink2); cursor:url('/art/link.cur'), pointer; text-align:left; margin-bottom:0.4rem; transition:all 0.12s; }
 .migrate-map-btn:hover { background:rgba(180,130,20,0.18); border-color:var(--gold); color:var(--ink); }
-.migrate-cancel { margin-top:0.5rem; display:block; width:100%; font-family:'Cinzel',serif; font-size:0.65rem; padding:0.35rem; background:none; border:1px solid rgba(180,100,30,0.25); border-radius:3px; color:var(--ink3); cursor:url('/link.cur'), pointer; }
+.migrate-cancel { margin-top:0.5rem; display:block; width:100%; font-family:'Cinzel',serif; font-size:0.65rem; padding:0.35rem; background:none; border:1px solid rgba(180,100,30,0.25); border-radius:3px; color:var(--ink3); cursor:url('/art/link.cur'), pointer; }
 .migrate-cancel:hover { border-color:rgba(180,100,30,0.6); color:var(--ink); }
 </style>
 </head>
@@ -2627,7 +2627,7 @@ function renderMapAttachment(row, att, onRemove) {
   if (onRemove) {
     const rm = document.createElement('button');
     rm.type = 'button'; rm.textContent = 'Remove file';
-    rm.style.cssText = "margin-left:0.5rem;font-family:'Cinzel',serif;font-size:0.58rem;background:none;border:1px solid transparent;color:var(--ink3);cursor:url('/link.cur'), pointer";
+    rm.style.cssText = "margin-left:0.5rem;font-family:'Cinzel',serif;font-size:0.58rem;background:none;border:1px solid transparent;color:var(--ink3);cursor:url('/art/link.cur'), pointer";
     rm.onclick = e => { e.stopPropagation(); onRemove(); };
     row.appendChild(rm);
   }
@@ -2722,8 +2722,8 @@ function makeNotesController(npc) {
     item.innerHTML = `
       <div style="display:flex;gap:0.35rem;align-items:center">
         <input class="npc-field-label nne-label" type="text" value="${escHtml(note.label || '')}" style="flex:1;width:auto;min-height:0;height:1.7em">
-        <button type="button" class="nne-share" style="font-family:'Cinzel',serif;font-size:0.56rem;letter-spacing:0.04em;padding:2px 7px;border-radius:2px;cursor:url('/link.cur'), pointer;white-space:nowrap"></button>
-        <button type="button" class="nne-pic" title="Attach image / PDF" style="font-size:0.72rem;background:none;border:1px solid transparent;border-radius:3px;cursor:url('/link.cur'), pointer;color:var(--ink3);padding:1px 5px">🖼</button>
+        <button type="button" class="nne-share" style="font-family:'Cinzel',serif;font-size:0.56rem;letter-spacing:0.04em;padding:2px 7px;border-radius:2px;cursor:url('/art/link.cur'), pointer;white-space:nowrap"></button>
+        <button type="button" class="nne-pic" title="Attach image / PDF" style="font-size:0.72rem;background:none;border:1px solid transparent;border-radius:3px;cursor:url('/art/link.cur'), pointer;color:var(--ink3);padding:1px 5px">🖼</button>
         <button type="button" class="npc-field-remove nne-remove" title="Remove note" style="margin-top:0;align-self:center">✕</button>
       </div>
       <textarea class="npc-edit-field nne-value">${escHtml(note.value || '')}</textarea>
@@ -2782,7 +2782,7 @@ function makeNotesController(npc) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.textContent = sectionKey === 'player' ? '+ Add shared note' : '+ Add hidden note';
-    addBtn.style.cssText = "display:none;font-family:'Cinzel',serif;font-size:0.6rem;padding:3px 9px;border-radius:3px;cursor:url('/link.cur'), pointer;border:1px dashed var(--parchment3);background:rgba(255,248,235,0.4);color:var(--ink3)";
+    addBtn.style.cssText = "display:none;font-family:'Cinzel',serif;font-size:0.6rem;padding:3px 9px;border-radius:3px;cursor:url('/art/link.cur'), pointer;border:1px dashed var(--parchment3);background:rgba(255,248,235,0.4);color:var(--ink3)";
     addBtn.onclick = e => { e.stopPropagation(); addNote(sectionKey === 'player'); };
     const loadingEl = document.createElement('div');
     loadingEl.textContent = 'Loading notes…';
