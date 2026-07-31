@@ -13,3 +13,5 @@
 *.gif    binary
 *.ttf    binary
 *.pdf    binary
+*.cur    binary
+*.ico    binary
