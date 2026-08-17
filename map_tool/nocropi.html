@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Regional Atlas</title>
+<!-- Shared with the map tool (party marker star + labels, hex-grid overlay chrome). -->
+<link rel="stylesheet" href="shared_map_style.css">
 <link rel="stylesheet" href="atlas_style.css">
 </head>
 <body>
@@ -162,6 +164,10 @@
     </div>
   </div>
 </div>
+
+<!-- Shared with the map tool: SSE health/reconnect, party-marker markup, hex pattern.
+     Must load BEFORE the main script, which calls into it. -->
+<script src="shared_map_methods.js"></script>
 
 <script>
 // ══════════════════════════════════════════════════════════════
@@ -714,13 +720,9 @@ function getPartyPos() {
   return (p && Number.isFinite(p.x) && Number.isFinite(p.y)) ? p : null;
 }
 
+// Positioning is shared with the map tool — see renderPartyMarkerEl in shared_map_methods.js.
 function renderPartyMarker() {
-  if (!partyMarkerEl) return;
-  const pos = getPartyPos();
-  if (!pos) { partyMarkerEl.style.display = 'none'; return; }
-  partyMarkerEl.style.display = 'block';
-  partyMarkerEl.style.left = pos.x + '%';
-  partyMarkerEl.style.top  = pos.y + '%';
+  renderPartyMarkerEl(partyMarkerEl, getPartyPos());
 }
 
 // Keep the Map-Tools "Party Location" row in sync: "Set…" (click-to-place) when unset,
@@ -738,23 +740,10 @@ function refreshPartyLocBtn() {
 function initPartyMarker() {
   partyMarkerEl = document.createElement('div');
   partyMarkerEl.id = 'party-marker';
-  // Interlaced 8-point star ({8/3} octagram): 8 equal-width chords that weave over/under.
-  // Each <line> is a separate stroke so it can run its own staggered hue animation.
-  partyMarkerEl.innerHTML = `
-    <div class="party-label party-label-top">Party</div>
-    <div class="party-star-wrap">
-      <svg class="party-svg" viewBox="0 0 40 40" width="36" height="36" xmlns="http://www.w3.org/2000/svg">
-        <line class="oct-line" x1="20"    y1="3"     x2="32.02" y2="32.02"/>
-        <line class="oct-line" x1="32.02" y1="7.98"  x2="20"    y2="37"   />
-        <line class="oct-line" x1="37"    y1="20"    x2="7.98"  y2="32.02"/>
-        <line class="oct-line" x1="32.02" y1="32.02" x2="3"     y2="20"   />
-        <line class="oct-line" x1="20"    y1="37"    x2="7.98"  y2="7.98" />
-        <line class="oct-line" x1="7.98"  y1="32.02" x2="20"    y2="3"    />
-        <line class="oct-line" x1="3"     y1="20"    x2="32.02" y2="7.98" />
-        <line class="oct-line" x1="7.98"  y1="7.98"  x2="37"    y2="20"   />
-      </svg>
-    </div>
-    <div class="party-label party-label-bot">Location</div>`;
+  // .party-marker carries the shared star/label styling (shared_map_style.css).
+  partyMarkerEl.classList.add('party-marker');
+  // Interlaced 8-point octagram, shared with the map tool (shared_map_methods.js).
+  partyMarkerEl.innerHTML = PARTY_MARKER_SVG;
 
   if (IS_DM) {
     partyMarkerEl.classList.add('dm-movable');
@@ -1466,64 +1455,20 @@ function applyVisUpdate(newVis) {
   loadHexGridFromVis();
 }
 
-// ─── SSE HEALTH WATCHDOG ─────────────────────────────────────────────────────
-// The tunnel can leave a stream OPEN but silently stop forwarding it: no error
-// fires, so the browser never auto-reconnects and the atlas quietly goes stale.
-// Silence is the only reliable signal — the server pings every 20s, so hearing
-// nothing for much longer than that means the stream is dead. isHealthy() also
-// lets the polling fallbacks back off while SSE is provably working.
-window.SSEHealth = window.SSEHealth || (function () {
-  const SILENCE_MS = 50000;   // > 2 missed 20s heartbeats
-  let lastBeat = Date.now();
-  return {
-    beat() { lastBeat = Date.now(); },
-    sinceBeat() { return Date.now() - lastBeat; },
-    isHealthy() { return (Date.now() - lastBeat) < SILENCE_MS; },
-    SILENCE_MS
-  };
-})();
-
 // SSE for real players via Cloudflare: server pushes visibility updates.
+// The stream plumbing (health watchdog, backoff, reconnect) is shared with the
+// map tool — see connectSharedSSE in shared_map_methods.js. Only the message
+// handling below is atlas-specific. 'ping' frames never reach this callback.
 function connectAtlasSSE() {
-  let _retry = 0;
-  let _watchdog = null;
-
-  function attach() {
-    const es = new EventSource('/api/events/nocropi_atlas');
-
-    // Exponential backoff + jitter: a fixed retry means every open tab hammers a
-    // downed tunnel forever, and tabs sync into simultaneous bursts.
-    const reconnect = () => {
-      if (_watchdog) { clearInterval(_watchdog); _watchdog = null; }
-      try { es.close(); } catch (_) {}
-      const wait = Math.min(30000, 1000 * Math.pow(2, _retry++)) + Math.random() * 1000;
-      setTimeout(attach, wait);
-    };
-
-    es.onopen = () => { _retry = 0; SSEHealth.beat(); };
-
-    // Force a reconnect when the stream goes silent past the heartbeat window.
-    _watchdog = setInterval(() => {
-      if (SSEHealth.sinceBeat() > SSEHealth.SILENCE_MS) reconnect();
-    }, 10000);
-
-    es.onmessage = e => {
-      SSEHealth.beat();   // any traffic (incl. pings) proves liveness
-      try {
-        const d = JSON.parse(e.data);
-        if (d.type === 'ping') return;   // heartbeat only
-        // Dice rolls ride this stream → hand to the roll log and STOP (never fall through to
-        // reload / visibility handling, which would otherwise refresh the whole atlas).
-        if (d.type === 'dr-roll') { if (window.DiceRoll) DiceRoll.ingestRemote(d.entry); return; }
-        if (d.type === 'dr-reload') { location.reload(); return; }  // live-reload rides this stream
-        if (d.locPositions !== undefined && d.locPositions !== null && typeof d.locPositions === 'object') {
-          applyVisUpdate(d.locPositions);
-        }
-      } catch(_) {}
-    };
-    es.onerror = () => reconnect();
-  }
-  attach();
+  connectSharedSSE('/api/events/nocropi_atlas', d => {
+    // Dice rolls ride this stream → hand to the roll log and STOP (never fall through to
+    // reload / visibility handling, which would otherwise refresh the whole atlas).
+    if (d.type === 'dr-roll') { if (window.DiceRoll) DiceRoll.ingestRemote(d.entry); return; }
+    if (d.type === 'dr-reload') { location.reload(); return; }  // live-reload rides this stream
+    if (d.locPositions !== undefined && d.locPositions !== null && typeof d.locPositions === 'object') {
+      applyVisUpdate(d.locPositions);
+    }
+  });
 }
 
 // Polling fallback — guards against Cloudflare SSE buffering / dropped connections.

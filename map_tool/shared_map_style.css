@@ -1,0 +1,119 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   SHARED MAP STYLES — used by BOTH the atlas (nocropi.html) and the map tool
+   (map_tool.html). Extracted from the two files, which each carried their own
+   byte-identical copy of these rules.
+
+   Load order matters: include this BEFORE the tool's own stylesheet so the
+   tool can still override anything here.
+
+   SELECTOR CONTRACT
+   The two tools give their party marker different IDs (#party-marker in the
+   atlas, #map-party-marker in the map tool), so the shared rules key off the
+   .party-marker CLASS instead. Both tools add that class to their marker
+   element; the ID stays for tool-specific positioning/z-index rules that
+   remain in each tool's own stylesheet.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── PARTY MARKER ──────────────────────────────────────────────────────────
+   Interlaced octagram with "Party" above and "Location" below, centred on the
+   point. Shared: the star animation, the chord stagger, and the label face. */
+.party-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);   /* centred on the point */
+  z-index: 25;
+  pointer-events: none;
+  text-align: center;
+  display: none;                      /* shown once a position exists */
+  transition: filter .15s;
+}
+.party-star-wrap { display: flex; justify-content: center; }
+.party-marker.dm-movable { pointer-events: all; cursor: grab; }
+.party-marker.dm-movable:hover { filter: drop-shadow(0 0 6px rgba(80,200,40,.9)); }
+.party-marker.dragging { cursor: grabbing !important; filter: drop-shadow(0 0 8px rgba(80,200,40,1)); }
+
+/* Interlaced 8-pointed star (octagram): 8 equal-width chords that weave over/under.
+   A single gold "hot-spot" travels LEFT around the ring: one line is full gold, the two
+   beside it are half-gold (one rising red→orange→gold, one falling), and the rest trail
+   off as red at 50→40→30→20→10 brightness, then a fully-black line before the gold returns.
+   One keyframe walks a line through the whole 8-slot profile; the 8 chords are staggered by
+   1/8 of the loop each (via negative delay) so together they cover every slot at all times. */
+@keyframes party-gold-sweep {
+  /* slot 0 — the gold peak */
+  0%,   100% { stroke: #ffd23a; }                 /* full gold */
+  /* falling side (just left of peak in the timeline = the line the peak just passed) */
+  12.5%      { stroke: #f0a028; }                 /* half gold, warm, fading */
+  /* the red trail, dimming 50 → 10 */
+  25%        { stroke: hsl(0 90% 50%); }          /* red 50 */
+  37.5%      { stroke: hsl(0 90% 40%); }          /* red 40 */
+  50%        { stroke: hsl(0 90% 30%); }          /* red 30 */
+  62.5%      { stroke: hsl(0 90% 20%); }          /* red 20 */
+  75%        { stroke: hsl(0 88% 10%); }          /* red 10 */
+  81%        { stroke: #000; }                    /* the black line */
+  /* rising side — red → orange → gold as the peak approaches */
+  87.5%      { stroke: #c33010; }                 /* deep red, warming */
+  93.75%     { stroke: #e8781c; }                 /* orange */
+}
+.party-svg { display: block; overflow: visible; }
+.party-svg .oct-line {
+  fill: none;
+  stroke: #ffd23a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  animation: party-gold-sweep 1.867s linear infinite;
+}
+/* Stagger the 8 chords by 1/8 loop each so the gold peak sweeps around the star. The delay
+   order follows the chords' physical position around the centre (by midpoint angle), NOT their
+   draw order — that keeps the gold peak and its two half-gold neighbours spatially adjacent.
+   Spatial ring order = children 2,3,4,5,6,7,8,1 (going leftward). 1.867s / 8 ≈ 0.233s per slot. */
+.party-svg .oct-line:nth-child(2) { animation-delay: 0s;      }
+.party-svg .oct-line:nth-child(3) { animation-delay: -0.233s; }
+.party-svg .oct-line:nth-child(4) { animation-delay: -0.467s; }
+.party-svg .oct-line:nth-child(5) { animation-delay: -0.7s;   }
+.party-svg .oct-line:nth-child(6) { animation-delay: -0.933s; }
+.party-svg .oct-line:nth-child(7) { animation-delay: -1.167s; }
+.party-svg .oct-line:nth-child(8) { animation-delay: -1.4s;   }
+.party-svg .oct-line:nth-child(1) { animation-delay: -1.633s; }
+
+.party-label {
+  white-space: nowrap;
+  /* Blue fill + gold border in Tribal Garamond, matching the other on-map labels. */
+  font-family: 'Tribal Garamond', 'Cinzel', serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #122a6b;
+  -webkit-text-stroke: 0.5px #c8922a;
+  text-stroke: 0.5px #c8922a;
+  paint-order: stroke fill;
+  text-shadow: 0 0 4px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.7);
+  pointer-events: none;
+  user-select: none;
+  line-height: 1.15;
+}
+.party-label-top { margin-bottom: 1px; }      /* "Party"    — above the star */
+.party-label-bot { margin-top: 1px; }         /* "Location" — below the star */
+
+/* ── HEX GRID OVERLAY ──────────────────────────────────────────────────────
+   Animated hexagonal travel grid drawn over the map image but beneath the
+   markers. The stroke colour cycles black → red over 10s, then back.
+
+   NOTE ON SIZING: the overlay is positioned by JS (see shared_map_methods.js
+   → applyHexGridPattern / the map tool's applyHexGrid), NOT stretched to
+   100%/100% here. Sizing it in CSS would make the pattern rescale with the
+   element on every browser resize. */
+#hex-grid-overlay {
+  position: absolute;
+  top: 0; left: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.55;
+}
+#hex-grid-overlay.hidden { display: none; }
+#hex-grid-overlay path {
+  animation: hex-grid-color 10s ease-in-out infinite alternate;
+}
+@keyframes hex-grid-color {
+  from { stroke: #000000; }
+  to   { stroke: #e01818; }
+}

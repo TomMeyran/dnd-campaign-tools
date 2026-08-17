@@ -379,85 +379,10 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
   letter-spacing: .04em;
 }
 
-/* ── PARTY MARKER ────────────────────────────────────────── */
-#party-marker {
-  position: absolute;
-  /* Centred on the point: "Party" above, the star on it, "Location" below. */
-  transform: translate(-50%, -50%);
-  z-index: 25;
-  pointer-events: none;
-  text-align: center;
-  transition: filter .15s;
-  display: none;
-}
-.party-star-wrap { display: flex; justify-content: center; }
-#party-marker.dm-movable {
-  pointer-events: all;
-  cursor: grab;
-}
-#party-marker.dm-movable:hover { filter: drop-shadow(0 0 6px rgba(80,200,40,.9)); }
-#party-marker.dragging { cursor: grabbing !important; filter: drop-shadow(0 0 8px rgba(80,200,40,1)); }
-/* Interlaced 8-pointed star (octagram): 8 equal-width chords that weave over/under.
-   A single gold "hot-spot" travels LEFT around the ring: one line is full gold, the two
-   beside it are half-gold (one rising red→orange→gold, one falling), and the rest trail
-   off as red at 50→40→30→20→10 brightness, then a fully-black line before the gold returns.
-   One keyframe walks a line through the whole 8-slot profile; the 8 chords are staggered by
-   1/8 of the loop each (via negative delay) so together they cover every slot at all times. */
-@keyframes party-gold-sweep {
-  /* slot 0 — the gold peak */
-  0%,   100% { stroke: #ffd23a; }                 /* full gold */
-  /* falling side (just left of peak in the timeline = the line the peak just passed) */
-  12.5%      { stroke: #f0a028; }                 /* half gold, warm, fading */
-  /* the red trail, dimming 50 → 10 */
-  25%        { stroke: hsl(0 90% 50%); }          /* red 50 */
-  37.5%      { stroke: hsl(0 90% 40%); }          /* red 40 */
-  50%        { stroke: hsl(0 90% 30%); }          /* red 30 */
-  62.5%      { stroke: hsl(0 90% 20%); }          /* red 20 */
-  75%        { stroke: hsl(0 88% 10%); }          /* red 10 */
-  81%        { stroke: #000; }                    /* the black line */
-  /* rising side — red → orange → gold as the peak approaches */
-  87.5%      { stroke: #c33010; }                 /* deep red, warming */
-  93.75%     { stroke: #e8781c; }                 /* orange */
-}
-.party-svg { display: block; overflow: visible; }
-.party-svg .oct-line {
-  fill: none;
-  stroke: #ffd23a;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  animation: party-gold-sweep 1.867s linear infinite;
-}
-/* Stagger the 8 chords by 1/8 loop each so the gold peak sweeps around the star. The delay
-   order follows the chords' physical position around the centre (by midpoint angle), NOT their
-   draw order — that keeps the gold peak and its two half-gold neighbours spatially adjacent.
-   Spatial ring order = children 2,3,4,5,6,7,8,1 (going leftward). 1.867s / 8 ≈ 0.233s per slot. */
-.party-svg .oct-line:nth-child(2) { animation-delay: 0s;      }
-.party-svg .oct-line:nth-child(3) { animation-delay: -0.233s; }
-.party-svg .oct-line:nth-child(4) { animation-delay: -0.467s; }
-.party-svg .oct-line:nth-child(5) { animation-delay: -0.7s;   }
-.party-svg .oct-line:nth-child(6) { animation-delay: -0.933s; }
-.party-svg .oct-line:nth-child(7) { animation-delay: -1.167s; }
-.party-svg .oct-line:nth-child(8) { animation-delay: -1.4s;   }
-.party-svg .oct-line:nth-child(1) { animation-delay: -1.633s; }
-.party-label {
-  white-space: nowrap;
-  /* Blue fill + gold border in Tribal Garamond, matching the other on-map labels. */
-  font-family: 'Tribal Garamond', 'Cinzel', serif;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: #122a6b;
-  -webkit-text-stroke: 0.5px #c8922a;
-  text-stroke: 0.5px #c8922a;
-  paint-order: stroke fill;
-  text-shadow: 0 0 4px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.7);
-  pointer-events: none;
-  user-select: none;
-  line-height: 1.15;
-}
-.party-label-top { margin-bottom: 1px; }      /* "Party"    — above the star */
-.party-label-bot { margin-top: 1px; }         /* "Location" — below the star */
+/* ── PARTY MARKER ─────────────────────────────────────────
+   The star, labels, drag states and hue animation are shared with the map tool
+   and now live in shared_map_style.css (keyed on the .party-marker class, which
+   #party-marker also carries). Nothing atlas-specific remains. */
 
 /* ── MARKERS LAYER ───────────────────────────────────────── */
 #markers-layer {
@@ -467,26 +392,12 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
   pointer-events: none;
 }
 
-/* ── HEX GRID OVERLAY ────────────────────────────────────── */
-/* Animated hexagonal travel grid drawn over the map image but
-   beneath the markers.  Fill (the hex outline colour) cycles
-   black → red over 10s, then back. */
-#hex-grid-overlay {
-  position: absolute;
-  top: 0; left: 0;
-  width: 100%; height: 100%;
-  pointer-events: none;
-  z-index: 5;
-  opacity: 0.55;
-}
-#hex-grid-overlay.hidden { display: none; }
-#hex-grid-overlay path {
-  animation: hex-grid-color 10s ease-in-out infinite alternate;
-}
-@keyframes hex-grid-color {
-  from { stroke: #000000; }
-  to   { stroke: #e01818; }
-}
+/* ── HEX GRID OVERLAY ──────────────────────────────────────
+   Shared with the map tool — see shared_map_style.css. The atlas' overlay is
+   static markup that fills the whole viewport, so it keeps its own sizing here;
+   the shared file deliberately omits width/height (the map tool sizes its
+   overlay to the image box in JS). */
+#hex-grid-overlay { width: 100%; height: 100%; }
 
 /* ── MAP TOOLS DROPDOWN (DM) ─────────────────────────────── */
 .maptools-wrap { position: relative; display: inline-block; }
