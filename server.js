@@ -9,8 +9,8 @@ const { PORT, DISCORD_BOT_SECRET, DM_KEY } = require('./specificUser');
 const BOT_SECRET = DISCORD_BOT_SECRET || '';
 const DM_KEY_VALUE = DM_KEY || '';
 
-// DB lives next to the map_tool content so existing game state is preserved.
-const DB_FILE  = path.join(__dirname, 'map_tool', 'map_data.db');
+// DB lives next to the map tool content so existing game state is preserved.
+const DB_FILE  = path.join(__dirname, 'nocropi map tool', 'map_data.db');
 
 // NPC images are stored in npcs/images/
 const IMAGES_DIR = path.join(__dirname, 'npcs', 'images');
@@ -20,8 +20,8 @@ if (!fs.existsSync(IMAGES_DIR)) fs.mkdirSync(IMAGES_DIR, { recursive: true });
 const ATTACH_DIR = path.join(__dirname, 'npcs', 'attachments');
 if (!fs.existsSync(ATTACH_DIR)) fs.mkdirSync(ATTACH_DIR, { recursive: true });
 
-// Location map images go into map_tool/locations/
-const LOCATIONS_IMG_DIR = path.join(__dirname, 'map_tool', 'locations');
+// Location map images go into nocropi map tool/locations/
+const LOCATIONS_IMG_DIR = path.join(__dirname, 'nocropi map tool', 'locations');
 if (!fs.existsSync(LOCATIONS_IMG_DIR)) fs.mkdirSync(LOCATIONS_IMG_DIR, { recursive: true });
 
 const app    = express();
@@ -75,6 +75,25 @@ async function openDb() {
   try { db.run("ALTER TABLE npc_sheets ADD COLUMN location TEXT NOT NULL DEFAULT ''"); } catch(_) {}
   try { db.run("ALTER TABLE npc_sheets ADD COLUMN premises TEXT NOT NULL DEFAULT ''"); } catch(_) {}
   try { db.run("ALTER TABLE npc_sheets ADD COLUMN in_party INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
+  // Whether this sheet shows its Monster Sheet tab. NULL = never decided, which the loader
+  // resolves by inspecting monster_data (see monsterDataIsFilled) so sheets that already have
+  // a real stat block keep showing it. -1 is the "not decided yet" sentinel; 0/1 are explicit.
+  try { db.run("ALTER TABLE npc_sheets ADD COLUMN has_monster_section INTEGER NOT NULL DEFAULT -1"); } catch(_) {}
+
+  // Reusable monster stat blocks. Spawning a monster copies a template's `data` into a
+  // sheet's monster_data — templates are never live-linked, so editing a template does not
+  // retroactively change monsters already created from it.
+  //   source: 'srd' for the seeded open-license blocks, 'custom' for ones saved from a sheet.
+  db.run(`CREATE TABLE IF NOT EXISTS monster_templates (
+    template_id TEXT PRIMARY KEY,
+    name        TEXT NOT NULL DEFAULT '',
+    source      TEXT NOT NULL DEFAULT 'custom',
+    cr          TEXT NOT NULL DEFAULT '',
+    type        TEXT NOT NULL DEFAULT '',
+    size        TEXT NOT NULL DEFAULT '',
+    data        TEXT NOT NULL DEFAULT '{}',
+    created     INTEGER NOT NULL DEFAULT 0
+  )`);
   try { db.run("ALTER TABLE town_content ADD COLUMN extra_maps TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
   try { db.run("ALTER TABLE town_state ADD COLUMN lore_notes TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
 
@@ -169,6 +188,9 @@ async function openDb() {
     value TEXT NOT NULL DEFAULT ''
   )`);
 
+  // After kv_state exists — the seeder uses it for its run-once marker.
+  seedMonsterTemplates();
+
   flush();
 }
 
@@ -180,6 +202,36 @@ function kvGet(key, fallback) {
 function kvSet(key, obj) {
   db.run('INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)', [key, JSON.stringify(obj)]);
   flush();
+}
+
+// Load the bundled SRD stat blocks into monster_templates. Only inserts templates whose
+// template_id is missing, so it is safe on every boot and never overwrites a DM's edits to a
+// seeded block (or deletes one they removed on purpose — a deleted SRD template stays deleted
+// only until the next restart; see the srd_seeded marker below).
+function seedMonsterTemplates() {
+  // Seed once. Without this marker every restart would resurrect SRD templates the DM deleted.
+  if (kvGet('srd_seeded', false)) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(path.join(__dirname, 'srd-monsters.json'), 'utf8'));
+  } catch (_) { return; }   // missing/broken seed file is not fatal — the DB just starts empty
+  const list = (parsed && parsed.monsters) || [];
+  let added = 0;
+  list.forEach(m => {
+    if (!m || !m.name) return;
+    const id = 'srd_' + slug(m.name);
+    if (dbGetOne('SELECT template_id FROM monster_templates WHERE template_id = ?', [id])) return;
+    const { name, size, type, cr, ...rest } = m;
+    // `data` is exactly what gets copied into a sheet's monster_data, so it keeps the
+    // sheet's own field names (including name/size/type/cr, which the sheet also stores).
+    db.run(
+      'INSERT INTO monster_templates (template_id, name, source, cr, type, size, data, created) VALUES (?,?,?,?,?,?,?,?)',
+      [id, name, 'srd', String(cr ?? ''), type || '', size || '', JSON.stringify(m), Date.now()]
+    );
+    added++;
+  });
+  kvSet('srd_seeded', true);
+  if (added) { flush(); console.log(`  seeded ${added} SRD monster templates`); }
 }
 
 function seedBackgrounds() {
@@ -1597,10 +1649,35 @@ function notesSig(notes) {
   return crypto.createHash('sha1').update(JSON.stringify(notes || [])).digest('hex').slice(0, 12);
 }
 
+// Does this monster_data hold anything a DM actually entered? A brand-new sheet is created
+// with the six ability scores defaulted to 10 and everything else blank, so that shape counts
+// as EMPTY. Anything else — a filled field, or an ability score moved off 10 — counts as real
+// content. Used to decide whether a sheet that predates has_monster_section should keep
+// showing its Monster tab, so no existing stat block is ever hidden by the new gate.
+const MS_ABILITY_KEYS = ['ms_str', 'ms_dex', 'ms_con', 'ms_int', 'ms_wis', 'ms_cha'];
+function monsterDataIsFilled(md) {
+  if (!md || typeof md !== 'object') return false;
+  return Object.keys(md).some(k => {
+    const v = md[k];
+    if (v === '' || v === null || v === undefined) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    if (MS_ABILITY_KEYS.includes(k)) return Number(v) !== 10;   // 10 = untouched default
+    if (typeof v === 'object') return Object.keys(v).length > 0;
+    return v !== 0;
+  });
+}
+
 function loadNpcSheet(npcId) {
   const row = dbGetOne('SELECT * FROM npc_sheets WHERE npc_id = ?', [npcId]);
   if (!row) return null;
   const notes = safeJson(row.notes, []);
+  const monsterData = safeJson(row.monster_data, {});
+  // -1 (or a missing column on an old row) means "never decided" → fall back to detection so
+  // sheets with a real stat block keep it visible.
+  const flag = row.has_monster_section;
+  const hasMonsterSection = (flag === 1 || flag === 0)
+    ? flag === 1
+    : monsterDataIsFilled(monsterData);
   return {
     npcId:       row.npc_id,
     name:        row.name,
@@ -1610,7 +1687,8 @@ function loadNpcSheet(npcId) {
     premises:    row.premises  || '',
     inParty:     !!row.in_party,
     charData:    safeJson(row.char_data,    {}),
-    monsterData: safeJson(row.monster_data, {}),
+    monsterData,
+    hasMonsterSection,
     notes,
     playerNotes: safeJson(row.player_notes, []),
     notesSig:    notesSig(notes),
@@ -1618,9 +1696,21 @@ function loadNpcSheet(npcId) {
 }
 
 function saveNpcSheet(npcId, data) {
+  // has_monster_section is INSERT OR REPLACE'd like everything else, so it must be carried
+  // explicitly — omitting it would reset the column to its default on every save. When the
+  // caller doesn't state it, keep whatever the row already had (-1 stays "not decided", so
+  // detection still applies on load).
+  let flag;
+  if (data.hasMonsterSection === true)       flag = 1;
+  else if (data.hasMonsterSection === false) flag = 0;
+  else {
+    const prev = dbGetOne('SELECT has_monster_section FROM npc_sheets WHERE npc_id = ?', [npcId]);
+    flag = (prev && (prev.has_monster_section === 0 || prev.has_monster_section === 1))
+      ? prev.has_monster_section : -1;
+  }
   db.run(
-    `INSERT OR REPLACE INTO npc_sheets (npc_id, name, type, image, location, premises, in_party, char_data, monster_data, notes, player_notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO npc_sheets (npc_id, name, type, image, location, premises, in_party, char_data, monster_data, notes, player_notes, has_monster_section)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       npcId,
       data.name        || '',
@@ -1633,6 +1723,7 @@ function saveNpcSheet(npcId, data) {
       JSON.stringify(data.monsterData || {}),
       JSON.stringify(data.notes       || []),
       JSON.stringify(data.playerNotes || []),
+      flag,
     ]
   );
   flush();
@@ -1958,7 +2049,7 @@ function scheduleReload() {
     broadcastEverywhere({ type: 'dr-reload' });
   }, 300);
 }
-const WATCH_DIRS = [__dirname, path.join(__dirname, 'map_tool'), path.join(__dirname, 'npcs')];
+const WATCH_DIRS = [__dirname, path.join(__dirname, 'nocropi map tool'), path.join(__dirname, 'npcs')];
 for (const dir of WATCH_DIRS) {
   try {
     if (!fs.existsSync(dir)) continue;
@@ -2035,11 +2126,11 @@ function deleteImageFile(imageUrl) {
   const basename = path.basename(rel);
   // Never touch files that weren't created by this tool  originals are protected
   if (!basename.startsWith('temp_')) return;
-  // Try both the web root and the map_tool subfolder (for location images)
+  // Try both the web root and the nocropi map tool subfolder (for location images)
   const allowed = __dirname + path.sep;
   [
     path.join(__dirname, rel),
-    path.join(__dirname, 'map_tool', rel)
+    path.join(__dirname, 'nocropi map tool', rel)
   ].forEach(full => {
     const resolved = path.resolve(full);
     if (!resolved.startsWith(allowed)) return;
@@ -2106,7 +2197,7 @@ app.use((req, res, next) => {
 // Block player access to DM content files  case-insensitive so Windows NTFS
 // case folding can't bypass the check (e.g. /Content/ or /CONTENT/).
 app.use((req, res, next) => {
-  if (/^\/content\b/i.test(req.path) || /^\/map_tool\/content\b/i.test(req.path))
+  if (/^\/content\b/i.test(req.path) || /^\/nocropi map tool\/content\b/i.test(req.path))
     return res.status(403).end();
   next();
 });
@@ -2128,9 +2219,9 @@ function imgHeaders(res, filePath) {
 
 // Serve map tool files at root so existing URLs (/nocropi.html, /map_tool.html,
 // /locations/xxx.png, /content/ etc.) keep working unchanged.
-app.use(express.static(path.join(__dirname, 'map_tool'), { setHeaders: imgHeaders }));
+app.use(express.static(path.join(__dirname, 'nocropi map tool'), { setHeaders: imgHeaders }));
 
-// Serve everything else from the app root (covers /npcs/, /specificUser.js, etc.)
+// Serve everything else from the Adamat web root (covers /npcs/, /specificUser.js, etc.)
 app.use(express.static(__dirname, { setHeaders: imgHeaders }));
 
 //  SHARED ROUTES
@@ -2963,6 +3054,81 @@ app.delete('/api/npc-sheet/:id', dmOnly, (req, res) => {
   res.json({ ok: true });
 });
 
+// ─── MONSTER TEMPLATES ───────────────────────────────────────────────────────
+// A reusable library of stat blocks the DM can spawn monsters from. Spawning COPIES the
+// template's data into the new sheet's monster_data — there is no live link back, so editing
+// a template never rewrites monsters already created from it.
+
+// List templates (metadata only — the full stat block is fetched on spawn). DM only: this is
+// prep material, and players have no use for it.
+app.get('/api/monster-templates', dmOnly, (req, res) => {
+  const rows = dbGetAll('SELECT template_id, name, source, cr, type, size FROM monster_templates ORDER BY name');
+  res.json({ templates: rows.map(r => ({
+    templateId: r.template_id, name: r.name, source: r.source, cr: r.cr, type: r.type, size: r.size
+  })) });
+});
+
+// One template, including its full stat block.
+app.get('/api/monster-templates/:id', dmOnly, (req, res) => {
+  const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
+  if (!row) return res.status(404).json({ error: 'No such template' });
+  res.json({ template: {
+    templateId: row.template_id, name: row.name, source: row.source,
+    cr: row.cr, type: row.type, size: row.size, data: safeJson(row.data, {})
+  } });
+});
+
+// Save the posted stat block as a new custom template (from "Save as Template" on a sheet).
+app.post('/api/monster-templates', dmOnly, (req, res) => {
+  const name = String((req.body && req.body.name) || '').trim();
+  if (!name) return res.status(400).json({ error: 'A template needs a name' });
+  const data = (req.body && req.body.data) || {};
+  // Custom templates are keyed by name; saving the same name again updates it in place
+  // rather than silently creating a near-duplicate the DM has to tell apart.
+  const id = 'custom_' + slug(name);
+  db.run(
+    'INSERT OR REPLACE INTO monster_templates (template_id, name, source, cr, type, size, data, created) VALUES (?,?,?,?,?,?,?,?)',
+    [id, name, 'custom', String(data.cr ?? ''), data.type || '', data.size || '', JSON.stringify(data), Date.now()]
+  );
+  flush();
+  res.json({ ok: true, templateId: id });
+});
+
+app.delete('/api/monster-templates/:id', dmOnly, (req, res) => {
+  db.run('DELETE FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
+  flush();
+  res.json({ ok: true });
+});
+
+// Spawn a monster sheet from a template. Returns the new sheet's npcId so the client can
+// open it. The sheet is created with the Monster tab explicitly ON.
+app.post('/api/monster-templates/:id/spawn', dmOnly, (req, res) => {
+  const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
+  if (!row) return res.status(404).json({ error: 'No such template' });
+  const data = safeJson(row.data, {});
+  const wanted = String((req.body && req.body.name) || row.name || 'Monster').trim();
+  // Never overwrite an existing sheet: find the first free slug (wolf, wolf_2, wolf_3…).
+  let npcId = slug(wanted), n = 1;
+  while (dbGetOne('SELECT npc_id FROM npc_sheets WHERE npc_id = ?', [npcId])) {
+    n++; npcId = slug(wanted) + '_' + n;
+  }
+  const displayName = n === 1 ? wanted : `${wanted} ${n}`;
+  saveNpcSheet(npcId, {
+    name: displayName,
+    type: 'monster',
+    location: String((req.body && req.body.location) || ''),
+    premises: '',
+    inParty: false,
+    charData: {},
+    monsterData: { ...data, name: displayName },
+    hasMonsterSection: true,
+    notes: [],
+    playerNotes: [],
+  });
+  broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  res.json({ ok: true, npcId, name: displayName });
+});
+
 // Current player-visible notes and DM portrait index  used by map tool on load
 app.get('/api/player-npc-notes', (req, res) => {
   res.json({ isDM: isDM(req), npcPlayerNotes: getAllPlayerNotes(), npcImages: getAllNpcImages() });
@@ -3481,7 +3647,7 @@ app.post('/api/players/send-links', dmOnly, (req, res) => {
       id: Date.now() + '-' + (++_dcSeq),
       channel: p.discord_channel,     // where the bot posts the link
       target:  p.discord_target,      // the player's user id (for the mention / optional DM)
-      content: `${mention}${p.name || 'Adventurer'} — your private campaign links (do not share them):${charLine}\n\nmap:\n${buildMapLink(p.token)}`,
+      content: `${mention}${p.name || 'Adventurer'} — your private Adamat links (do not share them):${charLine}\n\nmap:\n${buildMapLink(p.token)}`,
       ts: Date.now()
     });
     queued++;

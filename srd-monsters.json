@@ -1,0 +1,184 @@
+{
+  "_comment": "SRD 5.1 monster stat blocks (Open Game License / CC-BY-4.0, Wizards of the Coast). Seeded into the monster_templates table on first run. Field names match the sheet's data-ms=\"…\" attributes exactly; ms_str…ms_cha are the ability scores; traits/actions/reactions/legendary are the repeating lists ({name,desc} — actions also take {bonus,damage}).",
+  "monsters": [
+    {
+      "name": "Wolf", "size": "Medium", "type": "beast", "alignment": "unaligned",
+      "ac": "13 (natural armor)", "hp": "11 (2d8 + 2)", "speed": "40 ft.",
+      "ms_str": 12, "ms_dex": 15, "ms_con": 12, "ms_int": 3, "ms_wis": 12, "ms_cha": 6,
+      "skills": "Perception +3, Stealth +4", "senses": "passive Perception 13", "languages": "—",
+      "cr": "1/4", "xp": 50,
+      "traits": [
+        { "name": "Keen Hearing and Smell", "desc": "The wolf has advantage on Wisdom (Perception) checks that rely on hearing or smell." },
+        { "name": "Pack Tactics", "desc": "The wolf has advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature and the ally isn't incapacitated." }
+      ],
+      "actions": [
+        { "name": "Bite", "bonus": "+4", "damage": "2d4+2", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) piercing damage. If the target is a creature, it must succeed on a DC 11 Strength saving throw or be knocked prone." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Goblin", "size": "Small", "type": "humanoid (goblinoid)", "alignment": "neutral evil",
+      "ac": "15 (leather armor, shield)", "hp": "7 (2d6)", "speed": "30 ft.",
+      "ms_str": 8, "ms_dex": 14, "ms_con": 10, "ms_int": 10, "ms_wis": 8, "ms_cha": 8,
+      "skills": "Stealth +6", "senses": "darkvision 60 ft., passive Perception 9", "languages": "Common, Goblin",
+      "cr": "1/4", "xp": 50,
+      "traits": [
+        { "name": "Nimble Escape", "desc": "The goblin can take the Disengage or Hide action as a bonus action on each of its turns." }
+      ],
+      "actions": [
+        { "name": "Scimitar", "bonus": "+4", "damage": "1d6+2", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage." },
+        { "name": "Shortbow", "bonus": "+4", "damage": "1d6+2", "desc": "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Orc", "size": "Medium", "type": "humanoid (orc)", "alignment": "chaotic evil",
+      "ac": "13 (hide armor)", "hp": "15 (2d8 + 6)", "speed": "30 ft.",
+      "ms_str": 16, "ms_dex": 12, "ms_con": 16, "ms_int": 7, "ms_wis": 11, "ms_cha": 10,
+      "skills": "Intimidation +2", "senses": "darkvision 60 ft., passive Perception 10", "languages": "Common, Orc",
+      "cr": "1/2", "xp": 100,
+      "traits": [
+        { "name": "Aggressive", "desc": "As a bonus action, the orc can move up to its speed toward a hostile creature that it can see." }
+      ],
+      "actions": [
+        { "name": "Greataxe", "bonus": "+5", "damage": "1d12+3", "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 9 (1d12 + 3) slashing damage." },
+        { "name": "Javelin", "bonus": "+5", "damage": "1d6+3", "desc": "Melee or Ranged Weapon Attack: +5 to hit, reach 5 ft. or range 30/120 ft., one target. Hit: 6 (1d6 + 3) piercing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Skeleton", "size": "Medium", "type": "undead", "alignment": "lawful evil",
+      "ac": "13 (armor scraps)", "hp": "13 (2d8 + 4)", "speed": "30 ft.",
+      "ms_str": 10, "ms_dex": 14, "ms_con": 15, "ms_int": 6, "ms_wis": 8, "ms_cha": 5,
+      "dmgVuln": "bludgeoning", "dmgImm": "poison",
+      "condImm": "exhaustion, poisoned",
+      "senses": "darkvision 60 ft., passive Perception 9",
+      "languages": "understands all languages it knew in life but can't speak",
+      "cr": "1/4", "xp": 50,
+      "traits": [],
+      "actions": [
+        { "name": "Shortsword", "bonus": "+4", "damage": "1d6+2", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage." },
+        { "name": "Shortbow", "bonus": "+4", "damage": "1d6+2", "desc": "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Zombie", "size": "Medium", "type": "undead", "alignment": "neutral evil",
+      "ac": "8", "hp": "22 (3d8 + 9)", "speed": "20 ft.",
+      "ms_str": 13, "ms_dex": 6, "ms_con": 16, "ms_int": 3, "ms_wis": 6, "ms_cha": 5,
+      "savingThrows": "Wis +0", "dmgImm": "poison", "condImm": "poisoned",
+      "senses": "darkvision 60 ft., passive Perception 8",
+      "languages": "understands all languages it knew in life but can't speak",
+      "cr": "1/4", "xp": 50,
+      "traits": [
+        { "name": "Undead Fortitude", "desc": "If damage reduces the zombie to 0 hit points, it must make a Constitution saving throw with a DC of 5 + the damage taken, unless the damage is radiant or from a critical hit. On a success, the zombie drops to 1 hit point instead." }
+      ],
+      "actions": [
+        { "name": "Slam", "bonus": "+3", "damage": "1d6+1", "desc": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) bludgeoning damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Bandit", "size": "Medium", "type": "humanoid (any race)", "alignment": "any non-lawful alignment",
+      "ac": "12 (leather armor)", "hp": "11 (2d8 + 2)", "speed": "30 ft.",
+      "ms_str": 11, "ms_dex": 12, "ms_con": 12, "ms_int": 10, "ms_wis": 10, "ms_cha": 10,
+      "senses": "passive Perception 10", "languages": "any one language (usually Common)",
+      "cr": "1/8", "xp": 25,
+      "traits": [],
+      "actions": [
+        { "name": "Scimitar", "bonus": "+3", "damage": "1d6+1", "desc": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) slashing damage." },
+        { "name": "Light Crossbow", "bonus": "+3", "damage": "1d8+1", "desc": "Ranged Weapon Attack: +3 to hit, range 80/320 ft., one target. Hit: 5 (1d8 + 1) piercing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Guard", "size": "Medium", "type": "humanoid (any race)", "alignment": "any alignment",
+      "ac": "16 (chain shirt, shield)", "hp": "11 (2d8 + 2)", "speed": "30 ft.",
+      "ms_str": 13, "ms_dex": 12, "ms_con": 12, "ms_int": 10, "ms_wis": 11, "ms_cha": 10,
+      "skills": "Perception +2", "senses": "passive Perception 12", "languages": "any one language (usually Common)",
+      "cr": "1/8", "xp": 25,
+      "traits": [],
+      "actions": [
+        { "name": "Spear", "bonus": "+3", "damage": "1d6+1", "desc": "Melee or Ranged Weapon Attack: +3 to hit, reach 5 ft. or range 20/60 ft., one target. Hit: 4 (1d6 + 1) piercing damage, or 5 (1d8 + 1) piercing damage if used with two hands to make a melee attack." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Dire Wolf", "size": "Large", "type": "beast", "alignment": "unaligned",
+      "ac": "14 (natural armor)", "hp": "37 (5d10 + 10)", "speed": "50 ft.",
+      "ms_str": 17, "ms_dex": 15, "ms_con": 15, "ms_int": 3, "ms_wis": 12, "ms_cha": 7,
+      "skills": "Perception +3, Stealth +4", "senses": "passive Perception 13", "languages": "—",
+      "cr": "1", "xp": 200,
+      "traits": [
+        { "name": "Keen Hearing and Smell", "desc": "The wolf has advantage on Wisdom (Perception) checks that rely on hearing or smell." },
+        { "name": "Pack Tactics", "desc": "The wolf has advantage on an attack roll against a creature if at least one of the wolf's allies is within 5 feet of the creature and the ally isn't incapacitated." }
+      ],
+      "actions": [
+        { "name": "Bite", "bonus": "+5", "damage": "2d6+3", "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) piercing damage. If the target is a creature, it must succeed on a DC 13 Strength saving throw or be knocked prone." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Ogre", "size": "Large", "type": "giant", "alignment": "chaotic evil",
+      "ac": "11 (hide armor)", "hp": "59 (7d10 + 21)", "speed": "40 ft.",
+      "ms_str": 19, "ms_dex": 8, "ms_con": 16, "ms_int": 5, "ms_wis": 7, "ms_cha": 7,
+      "senses": "darkvision 60 ft., passive Perception 8", "languages": "Common, Giant",
+      "cr": "2", "xp": 450,
+      "traits": [],
+      "actions": [
+        { "name": "Greatclub", "bonus": "+6", "damage": "2d8+4", "desc": "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) bludgeoning damage." },
+        { "name": "Javelin", "bonus": "+6", "damage": "2d6+4", "desc": "Melee or Ranged Weapon Attack: +6 to hit, reach 5 ft. or range 30/120 ft., one target. Hit: 11 (2d6 + 4) piercing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Owlbear", "size": "Large", "type": "monstrosity", "alignment": "unaligned",
+      "ac": "13 (natural armor)", "hp": "59 (7d10 + 21)", "speed": "40 ft.",
+      "ms_str": 20, "ms_dex": 12, "ms_con": 17, "ms_int": 3, "ms_wis": 12, "ms_cha": 7,
+      "skills": "Perception +3", "senses": "darkvision 60 ft., passive Perception 13", "languages": "—",
+      "cr": "3", "xp": 700,
+      "traits": [
+        { "name": "Keen Sight and Smell", "desc": "The owlbear has advantage on Wisdom (Perception) checks that rely on sight or smell." }
+      ],
+      "actions": [
+        { "name": "Multiattack", "desc": "The owlbear makes two attacks: one with its beak and one with its claws." },
+        { "name": "Beak", "bonus": "+7", "damage": "1d10+5", "desc": "Melee Weapon Attack: +7 to hit, reach 5 ft., one creature. Hit: 10 (1d10 + 5) piercing damage." },
+        { "name": "Claws", "bonus": "+7", "damage": "2d8+5", "desc": "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 14 (2d8 + 5) slashing damage." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Bugbear", "size": "Medium", "type": "humanoid (goblinoid)", "alignment": "chaotic evil",
+      "ac": "16 (hide armor, shield)", "hp": "27 (5d8 + 5)", "speed": "30 ft.",
+      "ms_str": 15, "ms_dex": 14, "ms_con": 13, "ms_int": 8, "ms_wis": 11, "ms_cha": 9,
+      "skills": "Stealth +6, Survival +2", "senses": "darkvision 60 ft., passive Perception 10", "languages": "Common, Goblin",
+      "cr": "1", "xp": 200,
+      "traits": [
+        { "name": "Brute", "desc": "A melee weapon deals one extra die of its damage when the bugbear hits with it (included in the attack)." },
+        { "name": "Surprise Attack", "desc": "If the bugbear surprises a creature and hits it with an attack during the first round of combat, the target takes an extra 7 (2d6) damage from the attack." }
+      ],
+      "actions": [
+        { "name": "Morningstar", "bonus": "+4", "damage": "2d8+2", "desc": "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 11 (2d8 + 2) piercing damage." },
+        { "name": "Javelin", "bonus": "+4", "damage": "2d6+2", "desc": "Melee or Ranged Weapon Attack: +4 to hit, reach 5 ft. or range 30/120 ft., one target. Hit: 9 (2d6 + 2) piercing damage in melee, or 5 (1d6 + 2) piercing damage at range." }
+      ],
+      "reactions": [], "legendary": []
+    },
+    {
+      "name": "Giant Spider", "size": "Large", "type": "beast", "alignment": "unaligned",
+      "ac": "14 (natural armor)", "hp": "26 (4d10 + 4)", "speed": "30 ft.", "speedClimb": "30 ft.",
+      "ms_str": 14, "ms_dex": 16, "ms_con": 12, "ms_int": 2, "ms_wis": 11, "ms_cha": 4,
+      "skills": "Stealth +7", "senses": "blindsight 10 ft., darkvision 60 ft., passive Perception 10", "languages": "—",
+      "cr": "1", "xp": 200,
+      "traits": [
+        { "name": "Spider Climb", "desc": "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check." },
+        { "name": "Web Sense", "desc": "While in contact with a web, the spider knows the exact location of any other creature in contact with the same web." },
+        { "name": "Web Walker", "desc": "The spider ignores movement restrictions caused by webbing." }
+      ],
+      "actions": [
+        { "name": "Bite", "bonus": "+5", "damage": "1d8+3", "desc": "Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way." },
+        { "name": "Web (Recharge 5–6)", "desc": "Ranged Weapon Attack: +5 to hit, range 30/60 ft., one creature. Hit: The target is restrained by webbing. As an action, the restrained target can make a DC 12 Strength check, bursting the webbing on a success. The webbing can also be attacked and destroyed (AC 10; hp 5; vulnerability to fire damage; immunity to bludgeoning, poison, and psychic damage)." }
+      ],
+      "reactions": [], "legendary": []
+    }
+  ]
+}
