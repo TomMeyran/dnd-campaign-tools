@@ -55,6 +55,22 @@
   // ── turn logic (mirrors the NPC tool) ──
   const isLiving = c => !(c && c.hp !== null && c.hp !== undefined && c.hp <= 0);
   const initKey = c => (c.init === null || c.init === undefined) ? -Infinity : c.init;   // no-score → bottom
+  // Monster group (a pack run from the NPC tool): summarise living count and total HP.
+  // Returns null for ordinary combatants. The group's `init` is already the members'
+  // average — the server keeps it in sync — so sorting needs no special case here.
+  function groupSummary(c) {
+    if (!c || !c.isGroup || !Array.isArray(c.members)) return null;
+    const inPack = c.members.filter(m => !m.splitNpcId);
+    let hp = 0, hpMax = 0;
+    inPack.forEach(m => {
+      if (typeof m.hp === 'number')    hp    += Math.max(0, m.hp);
+      if (typeof m.hpMax === 'number') hpMax += m.hpMax;
+    });
+    return {
+      living: inPack.filter(m => !(m.hp !== null && m.hp !== undefined && m.hp <= 0)).length,
+      total: inPack.length, hp, hpMax
+    };
+  }
   function sortCombat() {
     const active = state.combatants[state.activeIdx];
     state.combatants.sort((a, b) => (initKey(b) - initKey(a)));
@@ -191,16 +207,31 @@
       row.className = 'cp-row' + (isActive ? ' cp-active' : '') + (dead ? ' cp-dead' : '') + (c.isPlayer ? ' cp-player' : '') + hpClass(c);
 
       const noScore = (c.init === null || c.init === undefined);   // player who hasn't rolled yet
+      // A group's score is DERIVED (the average of its members' own rolls), so it isn't
+      // editable here — typing over it would just be recomputed away. Edit members in the
+      // NPC tool's initiative panel instead.
+      const editable = IS_DM && !c.isGroup;
       const initEl = document.createElement('span');
-      initEl.className = 'cp-init' + (IS_DM ? '' : ' cp-readonly') + (noScore ? ' cp-noscore' : '');
+      initEl.className = 'cp-init' + (editable ? '' : ' cp-readonly') + (noScore ? ' cp-noscore' : '');
       initEl.textContent = noScore ? '—' : c.init;
-      if (IS_DM) { initEl.title = noScore ? 'No score yet — click to set (reorders)' : 'Click to edit — reorders'; initEl.addEventListener('click', () => editInit(initEl, i)); }
+      if (editable) { initEl.title = noScore ? 'No score yet — click to set (reorders)' : 'Click to edit — reorders'; initEl.addEventListener('click', () => editInit(initEl, i)); }
+      else if (c.isGroup) { initEl.title = 'Average of the pack’s individual rolls — edit them in the NPC tool'; }
       row.appendChild(initEl);
 
       const nameWrap = document.createElement('div'); nameWrap.className = 'cp-name-wrap';
       const nameEl = document.createElement('span'); nameEl.className = 'cp-name'; nameEl.textContent = c.name;
       nameEl.title = c.name + (c.isPlayer ? ' (player)' : '');
       nameWrap.appendChild(nameEl);
+      // A monster group: show how many are still standing. The per-member table lives in the
+      // NPC tool (where the DM runs the pack); here it is a read-only summary.
+      const grp = groupSummary(c);
+      if (grp) {
+        const cnt = document.createElement('span');
+        cnt.style.cssText = 'font-size:.6rem;color:#c8a052;background:rgba(200,110,30,.18);border:1px solid rgba(200,110,30,.4);border-radius:8px;padding:0 5px;white-space:nowrap';
+        cnt.textContent = '×' + grp.living;
+        cnt.title = grp.living + ' of ' + grp.total + ' still standing';
+        nameWrap.appendChild(cnt);
+      }
       const tag = hpTag(c);
       if (tag) nameWrap.appendChild(tag);
       const conds = condDots(c.conditions);
@@ -209,7 +240,12 @@
 
       const hpEl = document.createElement('span');
       hpEl.className = 'cp-hp' + (dead ? ' cp-hp-zero' : '');
-      hpEl.textContent = (c.hp === null || c.hp === undefined) ? '' : (dead ? '✖ 0' : c.hp + (c.hpMax ? '/' + c.hpMax : ''));
+      if (grp) {
+        hpEl.textContent = grp.hpMax ? (grp.hp + '/' + grp.hpMax) : '';
+        hpEl.title = 'Total HP across the pack';
+      } else {
+        hpEl.textContent = (c.hp === null || c.hp === undefined) ? '' : (dead ? '✖ 0' : c.hp + (c.hpMax ? '/' + c.hpMax : ''));
+      }
       row.appendChild(hpEl);
 
       if (IS_DM) {

@@ -3129,6 +3129,106 @@ app.post('/api/monster-templates/:id/spawn', dmOnly, (req, res) => {
   res.json({ ok: true, npcId, name: displayName });
 });
 
+// Spawn a GROUP: one sheet holding the shared stat block, plus `count` lightweight members.
+// Each member rolls its own HP (from the template's hit dice when parseable) and its own
+// initiative. The group lives on the sheet as monsterData.__group__ so it travels with the
+// sheet; the combat tracker gets a single entry carrying the members.
+app.post('/api/monster-templates/:id/spawn-group', dmOnly, (req, res) => {
+  const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
+  if (!row) return res.status(404).json({ error: 'No such template' });
+  const data  = safeJson(row.data, {});
+  const count = Math.max(2, Math.min(60, parseInt((req.body && req.body.count), 10) || 2));
+  const base  = String((req.body && req.body.name) || row.name || 'Monster').trim();
+
+  let npcId = slug(base), n = 1;
+  while (dbGetOne('SELECT npc_id FROM npc_sheets WHERE npc_id = ?', [npcId])) { n++; npcId = slug(base) + '_' + n; }
+
+  const members = [];
+  for (let i = 1; i <= count; i++) {
+    const hp = rollMonsterHp(data.hp);
+    members.push({
+      id: 'm' + i, name: `${base} ${i}`,
+      hp: hp.value, hpMax: hp.value, init: null,
+      ac: String(data.ac || ''), conditions: [], splitNpcId: ''
+    });
+  }
+  saveNpcSheet(npcId, {
+    name: `${base} (group of ${count})`,
+    type: 'monster',
+    location: String((req.body && req.body.location) || ''),
+    premises: '', inParty: false,
+    charData: {},
+    monsterData: { ...data, name: base, __group__: { base, count, members } },
+    hasMonsterSection: true,
+    notes: [], playerNotes: [],
+  });
+  broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  res.json({ ok: true, npcId, name: base, count, members });
+});
+
+// Roll HP from an SRD hp string like "11 (2d8 + 2)". Falls back to the flat average shown
+// before the parenthesis, then to null, so a template with an odd format still spawns.
+function rollMonsterHp(hpStr) {
+  const s = String(hpStr || '');
+  const dice = s.match(/(\d+)d(\d+)\s*([+-]\s*\d+)?/);
+  if (dice) {
+    const num = parseInt(dice[1], 10), face = parseInt(dice[2], 10);
+    const mod = dice[3] ? parseInt(dice[3].replace(/\s+/g, ''), 10) : 0;
+    let total = mod;
+    for (let i = 0; i < num; i++) total += 1 + Math.floor(Math.random() * face);
+    return { value: Math.max(1, total) };
+  }
+  const flat = s.match(/^\s*(\d+)/);
+  return { value: flat ? parseInt(flat[1], 10) : null };
+}
+
+// Promote one group member to a full, standalone NPC sheet ("split"). The new sheet copies
+// the group's stat block and the member's current HP; the member keeps a splitNpcId pointer
+// so the group knows it has left the pack.
+app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
+  const groupNpcId = slug(req.params.npcId);
+  const memberId   = String((req.body && req.body.memberId) || '');
+  const gi = combatState.combatants.findIndex(c => slug(c.npcId) === groupNpcId && c.isGroup);
+  if (gi < 0) return res.status(404).json({ error: 'No such group in combat' });
+  const group  = combatState.combatants[gi];
+  const member = (group.members || []).find(m => m.id === memberId);
+  if (!member) return res.status(404).json({ error: 'No such member' });
+  if (member.splitNpcId) return res.json({ ok: true, npcId: member.splitNpcId, already: true });
+
+  // The shared stat block lives on the group's sheet.
+  const groupSheet = loadNpcSheet(groupNpcId);
+  const md = (groupSheet && groupSheet.monsterData) || {};
+  const { __group__, ...statBlock } = md;
+
+  let newId = slug(member.name), k = 1;
+  while (dbGetOne('SELECT npc_id FROM npc_sheets WHERE npc_id = ?', [newId])) { k++; newId = slug(member.name) + '_' + k; }
+
+  saveNpcSheet(newId, {
+    name: member.name,
+    type: 'monster',
+    location: (groupSheet && groupSheet.location) || '',
+    premises: (groupSheet && groupSheet.premises) || '',
+    inParty: false,
+    charData: {},
+    monsterData: { ...statBlock, name: member.name, hp: String(member.hpMax ?? statBlock.hp ?? '') },
+    hasMonsterSection: true,
+    notes: [], playerNotes: [],
+  });
+  member.splitNpcId = newId;
+
+  // The split member becomes its own combatant, keeping its HP, conditions and init.
+  combatState.combatants.push(sanitizeCombatant({
+    npcId: newId, name: member.name, init: member.init,
+    hp: member.hp, hpMax: member.hpMax, isPlayer: false,
+    conditions: member.conditions, attacks: []
+  }));
+  reorderCombat();
+  persistCombat();
+  broadcastCombat();
+  broadcastNpc({ type: 'sheetUpdate', npcId: newId, sheet: loadNpcSheet(newId) });
+  res.json({ ok: true, npcId: newId });
+});
+
 // Current player-visible notes and DM portrait index  used by map tool on load
 app.get('/api/player-npc-notes', (req, res) => {
   res.json({ isDM: isDM(req), npcPlayerNotes: getAllPlayerNotes(), npcImages: getAllNpcImages() });
@@ -3394,7 +3494,27 @@ function sanitizeAttacks(arr) {
 function sanitizeConditions(arr) {
   return Array.isArray(arr) ? arr.slice(0, 20).map(c => String(c || '').slice(0, 24)).filter(Boolean) : [];
 }
+// One member of a monster group ("Wolf 3"). Lightweight by design: stats come from the
+// group's shared block, so a member only carries what actually differs between individuals.
+// `init` is each member's OWN roll — the group row shows the average, but the per-member
+// scores stay visible in the group table.
+function sanitizeGroupMember(m, idx) {
+  return {
+    id:    String(m.id || ('m' + (idx + 1))).slice(0, 40),
+    name:  String(m.name || ('Member ' + (idx + 1))).slice(0, 80),
+    hp:    (m.hp === null || m.hp === undefined || m.hp === '') ? null : (parseInt(m.hp, 10) || 0),
+    hpMax: (m.hpMax === null || m.hpMax === undefined || m.hpMax === '') ? null : (parseInt(m.hpMax, 10) || 0),
+    init:  (m.init === null || m.init === undefined || m.init === '') ? null : (Number.isFinite(+m.init) ? +m.init : 0),
+    ac:    String(m.ac || '').slice(0, 40),
+    conditions: sanitizeConditions(m.conditions),
+    // Set once a member is promoted to its own sheet — from then on it is a normal NPC and
+    // the group stops treating it as one of the pack.
+    splitNpcId: String(m.splitNpcId || '').slice(0, 120)
+  };
+}
+
 function sanitizeCombatant(c) {
+  const members = Array.isArray(c.members) ? c.members.slice(0, 60).map(sanitizeGroupMember) : null;
   return {
     npcId:    String(c.npcId || '').slice(0, 120),
     name:     String(c.name || 'Combatant').slice(0, 80),
@@ -3405,7 +3525,14 @@ function sanitizeCombatant(c) {
     hpMax:    (c.hpMax === null || c.hpMax === undefined || c.hpMax === '') ? null : (parseInt(c.hpMax, 10) || 0),
     isPlayer: !!c.isPlayer,
     conditions: sanitizeConditions(c.conditions),
-    attacks:  sanitizeAttacks(c.attacks)
+    attacks:  sanitizeAttacks(c.attacks),
+    // ── monster group (absent on ordinary combatants) ──
+    ...(members ? {
+      isGroup:  true,
+      members,
+      // The DM can split the pack into one initiative row per member and merge it back.
+      expanded: !!c.expanded
+    } : {})
   };
 }
 
@@ -3466,12 +3593,108 @@ app.post('/api/combat/combatant/:id', dmOrOwner, (req, res) => {
   res.json({ ok: true });
 });
 
+// Update one member of a monster group: HP, conditions, or its own initiative roll.
+// Returns which members died as a result, so the DM's client can show the "a wolf died —
+// the pack is now ×7" popup. DM only: the pack is the DM's to run.
+app.post('/api/combat/group/:npcId/member', dmOnly, (req, res) => {
+  const groupNpcId = slug(req.params.npcId);
+  const gi = combatState.combatants.findIndex(c => slug(c.npcId) === groupNpcId && c.isGroup);
+  if (gi < 0) return res.status(404).json({ error: 'No such group in combat' });
+  const group = combatState.combatants[gi];
+  const b = req.body || {};
+  const member = (group.members || []).find(m => m.id === String(b.memberId || ''));
+  if (!member) return res.status(404).json({ error: 'No such member' });
+
+  const wasAlive = member.hp === null || member.hp === undefined || member.hp > 0;
+  if (b.hp !== undefined)         member.hp = (b.hp === null || b.hp === '') ? null : (parseInt(b.hp, 10) || 0);
+  if (b.hpMax !== undefined)      member.hpMax = (b.hpMax === null || b.hpMax === '') ? null : (parseInt(b.hpMax, 10) || 0);
+  if (b.ac !== undefined)         member.ac = String(b.ac).slice(0, 40);
+  if (b.conditions !== undefined) member.conditions = sanitizeConditions(b.conditions);
+  if (b.init !== undefined)       member.init = (b.init === null || b.init === '') ? null : (Number.isFinite(+b.init) ? +b.init : 0);
+  if (b.name !== undefined)       member.name = String(b.name || member.name).slice(0, 80);
+
+  const nowDead = !(member.hp === null || member.hp === undefined || member.hp > 0);
+  const died = wasAlive && nowDead;
+
+  reorderCombat();   // a member's init change moves the whole group (its average shifted)
+  persistCombat();
+  broadcastCombat();
+  res.json({ ok: true, died, member, living: livingGroupCount(group) });
+});
+
+// Apply damage to the GROUP total. Per the DM's chosen model this lands on the first living
+// member and OVERFLOWS into the next, so a big hit can drop several. Returns every member
+// that died so the client can report "Wolf 1 and Wolf 2 died — the pack is now ×6".
+app.post('/api/combat/group/:npcId/damage', dmOnly, (req, res) => {
+  const groupNpcId = slug(req.params.npcId);
+  const gi = combatState.combatants.findIndex(c => slug(c.npcId) === groupNpcId && c.isGroup);
+  if (gi < 0) return res.status(404).json({ error: 'No such group in combat' });
+  const group = combatState.combatants[gi];
+  let remaining = parseInt((req.body && req.body.amount), 10) || 0;
+  const healing = remaining < 0;
+  const killed = [];
+
+  if (healing) {
+    // Healing tops up the first damaged living member, overflowing to the next.
+    let heal = -remaining;
+    for (const m of group.members) {
+      if (m.splitNpcId || heal <= 0) continue;
+      if (m.hp === null || m.hpMax === null || m.hp <= 0) continue;
+      const room = m.hpMax - m.hp;
+      const give = Math.min(room, heal);
+      m.hp += give; heal -= give;
+    }
+  } else {
+    for (const m of group.members) {
+      if (remaining <= 0) break;
+      if (m.splitNpcId) continue;                       // no longer part of the pack
+      if (m.hp === null || m.hp === undefined) continue;
+      if (m.hp <= 0) continue;                          // already down
+      const dealt = Math.min(m.hp, remaining);
+      m.hp -= dealt; remaining -= dealt;
+      if (m.hp <= 0) killed.push({ id: m.id, name: m.name });
+    }
+  }
+  persistCombat();
+  broadcastCombat();
+  res.json({ ok: true, killed, living: livingGroupCount(group) });
+});
+
+// How many of a group's members are still standing (split-off ones don't count).
+function livingGroupCount(group) {
+  if (!group || !Array.isArray(group.members)) return 0;
+  return group.members.filter(m => !m.splitNpcId && !(m.hp !== null && m.hp !== undefined && m.hp <= 0)).length;
+}
+
 // Sort combatants by init desc (null/no-score to the bottom), keeping the active one
 // selected by identity. Shared by the per-combatant init update.
+// A group's initiative is the AVERAGE of its living members' own rolls, rounded down.
+// Members that were split off no longer count toward it (they roll as their own combatant).
+// Returns null when nobody in the group has rolled, so the group sorts as "no score".
+function groupInitiative(c) {
+  if (!c || !c.isGroup || !Array.isArray(c.members)) return null;
+  // DEAD members still count toward the average. Dropping them would make the pack jump
+  // around the order every time one falls — the pack acts on one turn, and that turn should
+  // not move mid-fight. Members SPLIT off are excluded: they roll as their own combatant now.
+  const scores = c.members
+    .filter(m => !m.splitNpcId && m.init !== null && m.init !== undefined)
+    .map(m => +m.init);
+  if (!scores.length) return null;
+  return Math.floor(scores.reduce((a, b) => a + b, 0) / scores.length);
+}
+
+// The initiative a combatant actually sorts by: its own score, or the group average.
+function effectiveInit(c) {
+  const v = c.isGroup ? groupInitiative(c) : c.init;
+  return (v === null || v === undefined) ? -Infinity : v;
+}
+
 function reorderCombat() {
   const active = combatState.combatants[combatState.activeIdx];
-  const key = c => (c.init === null || c.init === undefined) ? -Infinity : c.init;
-  combatState.combatants.sort((a, b) => key(b) - key(a));
+  // Keep each group's stored init in sync with its members so every consumer (the map tool's
+  // panel, the polling clients) sees the average without recomputing it.
+  combatState.combatants.forEach(c => { if (c.isGroup) c.init = groupInitiative(c); });
+  combatState.combatants.sort((a, b) => effectiveInit(b) - effectiveInit(a));
   if (active) combatState.activeIdx = Math.max(0, combatState.combatants.indexOf(active));
 }
 

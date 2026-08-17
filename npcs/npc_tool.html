@@ -429,6 +429,28 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .init-init.init-noscore { color: #7a6a3a; font-weight: 400; }   /* player who hasn't rolled yet */
 .init-init-edit { width: 40px; font-size: 0.9rem; text-align: center; background: #0e0a04; border: 1px solid #6a4a10; color: #ffe08a; border-radius: 3px; }
 .init-name-wrap { flex: 1; display: flex; align-items: center; gap: 5px; min-width: 0; }
+/* ── MONSTER GROUPS ── one row for the pack; hover/click reveals the per-member table ── */
+.init-row.init-group { border-left-color: #a0602a; }
+.init-group-count { font-size: 0.6rem; color: #c8a052; background: rgba(200,110,30,0.18); border: 1px solid rgba(200,110,30,0.4); border-radius: 8px; padding: 0 5px; white-space: nowrap; }
+.init-group-toggle { background: none; border: none; color: #a07a45; font-size: 0.7rem; cursor: url('/art/link.cur'), pointer; padding: 0 3px; }
+.init-group-toggle:hover { color: var(--orange2); }
+/* The quick table. Shown on hover, or kept open ("docked") after a click. */
+.init-group-table { display: none; margin: 2px 0 6px 10px; border-left: 2px solid rgba(200,110,30,0.35); padding-left: 6px; }
+.init-group-wrap:hover .init-group-table, .init-group-table.init-docked { display: block; }
+.init-gm-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 3px; font-size: 0.68rem; color: #d8c9a0; }
+.init-gm-row:hover { background: rgba(200,110,30,0.12); }
+.init-gm-row.init-gm-dead { opacity: 0.45; filter: grayscale(0.7); }
+.init-gm-name { flex: 1; font-family: 'Cinzel', serif; cursor: url('/art/link.cur'), pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.init-gm-name:hover { color: var(--orange2); text-decoration: underline; }
+.init-gm-init { font-variant-numeric: tabular-nums; color: #ffe08a; min-width: 20px; text-align: center; font-size: 0.66rem; }
+.init-gm-hp { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.init-gm-hp input { width: 30px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.66rem; text-align: center; padding: 1px 2px; }
+.init-gm-ac { font-size: 0.62rem; color: #8a7450; white-space: nowrap; }
+.init-gm-split { background: none; border: 1px solid rgba(200,110,30,0.3); color: #a07a45; border-radius: 2px; font-size: 0.58rem; padding: 0 3px; cursor: url('/art/link.cur'), pointer; }
+.init-gm-split:hover { border-color: var(--orange2); color: var(--orange2); }
+.init-gm-splitoff { font-size: 0.58rem; color: #6a8a5a; font-style: italic; }
+/* Group damage box on the pack row */
+.init-group-dmg { width: 34px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.64rem; text-align: center; }
 .init-name { font-family: 'Cinzel', serif; font-size: 0.74rem; color: #e8d9b0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .init-row.init-active .init-name { color: #fff6d8; }
 .init-hp { font-size: 0.66rem; color: #9a8a5a; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -762,7 +784,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
     <button class="add-npc-btn add-monster-btn" id="addMonsterBtn" type="button">+ Create Monster ▾</button>
     <div class="add-monster-menu" id="addMonsterMenu">
       <button type="button" class="add-monster-item" data-mode="single">Single<span>One monster from the library</span></button>
-      <button type="button" class="add-monster-item" data-mode="group" disabled>Group<span>Several at once — coming next</span></button>
+      <button type="button" class="add-monster-item" data-mode="group">Group<span>Several at once, tracked as a pack</span></button>
     </div>
   </div>
   <input class="sidebar-search" type="text" id="sidebarSearch" placeholder="Search…" autocomplete="off">
@@ -4738,7 +4760,12 @@ function removeFromCombat(npcId) {
 // Highest initiative first; stable-ish (keeps insertion order on ties).
 // Highest init first; combatants with no score yet (init === null — a player who hasn't
 // rolled) sort to the bottom, keeping their relative order.
-function initSortKey(c) { return (c.init === null || c.init === undefined) ? -Infinity : c.init; }
+// A group sorts by the average of its members' own rolls (see groupInitiativeClient), so it
+// stays in step with the server's reorderCombat(). Everything else uses its own score.
+function initSortKey(c) {
+  const v = (c && c.isGroup) ? groupInitiativeClient(c) : (c ? c.init : null);
+  return (v === null || v === undefined) ? -Infinity : v;
+}
 function sortCombat() {
   const active = combatState.combatants[combatState.activeIdx];
   combatState.combatants.sort((a, b) => (initSortKey(b) - initSortKey(a)));
@@ -4849,6 +4876,9 @@ function renderInitiative() {
     return;
   }
   combatState.combatants.forEach((c, i) => {
+    // A monster group renders as ONE row plus its member table (and, when expanded, one
+    // row per living member). Everything else renders as before.
+    if (c.isGroup) { renderGroupRow(list, c, i); return; }
     const dead = c.hp !== null && c.hp !== undefined && c.hp <= 0;
     const status = combatantHpStatus(c);   // '', 'bloodied', or 'dying'
     const isActive = combatState.active && i === combatState.activeIdx;
@@ -4895,6 +4925,271 @@ function renderInitiative() {
     }
     list.appendChild(row);
   });
+}
+
+// ─── MONSTER GROUPS IN THE INITIATIVE PANEL ──────────────────────────────────
+// A pack shows as one row: "Wolves ×8" with the AVERAGE of its members' own initiative
+// rolls (rounded down). Hovering reveals the per-member table; clicking the row docks that
+// table open. Each member keeps its own initiative, HP, AC and conditions, and can be
+// split out into a full sheet of its own.
+
+// Which member ids are docked open (survives a re-render, unlike :hover).
+const _dockedGroups = new Set();
+
+function groupLivingMembers(c) {
+  return (c.members || []).filter(m => !m.splitNpcId);
+}
+function groupLivingCount(c) {
+  return groupLivingMembers(c).filter(m => !(m.hp !== null && m.hp !== undefined && m.hp <= 0)).length;
+}
+// Average of the members' own rolls, rounded down — mirrors the server's groupInitiative(),
+// including the rule that dead members still count (so the pack's turn doesn't move when one
+// falls); only split-off members are excluded, since they now roll as their own combatant.
+function groupInitiativeClient(c) {
+  const scores = groupLivingMembers(c)
+    .filter(m => m.init !== null && m.init !== undefined)
+    .map(m => +m.init);
+  if (!scores.length) return null;
+  return Math.floor(scores.reduce((a, b) => a + b, 0) / scores.length);
+}
+function groupHpTotals(c) {
+  let hp = 0, hpMax = 0;
+  groupLivingMembers(c).forEach(m => {
+    if (Number.isFinite(m.hp))    hp    += Math.max(0, m.hp);
+    if (Number.isFinite(m.hpMax)) hpMax += m.hpMax;
+  });
+  return { hp, hpMax };
+}
+
+function renderGroupRow(list, c, idx) {
+  const wrap = document.createElement('div');
+  wrap.className = 'init-group-wrap';
+
+  const living   = groupLivingCount(c);
+  const isActive = combatState.active && idx === combatState.activeIdx;
+  const allDown  = living === 0;
+  const totals   = groupHpTotals(c);
+
+  const row = document.createElement('div');
+  row.className = 'init-row init-group' + (isActive ? ' init-active' : '') + (allDown ? ' init-dead' : '');
+
+  // Initiative = the group average. Editable per-member in the table, not here.
+  const avg = groupInitiativeClient(c);
+  const initEl = document.createElement('span');
+  initEl.className = 'init-init init-readonly' + (avg === null ? ' init-noscore' : '');
+  initEl.textContent = avg === null ? '—' : avg;
+  initEl.title = avg === null
+    ? 'No member has rolled yet'
+    : 'Average of each member’s own roll, rounded down — set them in the table';
+  row.appendChild(initEl);
+
+  const nameWrap = document.createElement('div');
+  nameWrap.className = 'init-name-wrap';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'init-name';
+  nameEl.textContent = c.name;
+  nameEl.title = 'Click to keep the member table open';
+  nameWrap.appendChild(nameEl);
+  const countEl = document.createElement('span');
+  countEl.className = 'init-group-count';
+  countEl.textContent = '×' + living;
+  nameWrap.appendChild(countEl);
+  row.appendChild(nameWrap);
+
+  // Group HP total — editable as a DAMAGE box: type 12 to deal 12 to the pack, -5 to heal.
+  // The hit lands on the first living member and overflows into the next.
+  const hpEl = document.createElement('span');
+  hpEl.className = 'init-hp';
+  hpEl.textContent = totals.hpMax ? (totals.hp + '/' + totals.hpMax) : '';
+  row.appendChild(hpEl);
+
+  if (IS_DM) {
+    const dmg = document.createElement('input');
+    dmg.className = 'init-group-dmg'; dmg.type = 'number'; dmg.placeholder = 'dmg';
+    dmg.title = 'Damage to the pack (negative heals). Lands on the first living member and overflows.';
+    dmg.addEventListener('click', e => e.stopPropagation());
+    dmg.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const amt = parseInt(dmg.value, 10);
+      if (Number.isFinite(amt) && amt !== 0) applyGroupDamage(c.npcId, amt);
+      dmg.value = '';
+    });
+    row.appendChild(dmg);
+
+    const rm = document.createElement('button');
+    rm.className = 'init-remove'; rm.textContent = '✕'; rm.title = 'Remove the whole group from combat';
+    rm.addEventListener('click', e => { e.stopPropagation(); removeFromCombat(c.npcId); });
+    row.appendChild(rm);
+  }
+
+  // Click the row → dock/undock the member table.
+  row.addEventListener('click', () => {
+    if (_dockedGroups.has(c.npcId)) _dockedGroups.delete(c.npcId); else _dockedGroups.add(c.npcId);
+    renderInitiative();
+  });
+
+  wrap.appendChild(row);
+  wrap.appendChild(buildGroupTable(c));
+  list.appendChild(wrap);
+}
+
+// The per-member quick table: initiative, editable current HP, AC, condition dots, and a
+// Split button. Clicking a member's name opens its sheet (its own if split, else the group's).
+function buildGroupTable(c) {
+  const table = document.createElement('div');
+  table.className = 'init-group-table' + (_dockedGroups.has(c.npcId) ? ' init-docked' : '');
+  table.addEventListener('click', e => e.stopPropagation());   // don't toggle the dock
+
+  (c.members || []).forEach(m => {
+    const dead = m.hp !== null && m.hp !== undefined && m.hp <= 0;
+    const r = document.createElement('div');
+    r.className = 'init-gm-row' + (dead ? ' init-gm-dead' : '');
+
+    const iEl = document.createElement('span');
+    iEl.className = 'init-gm-init';
+    iEl.textContent = (m.init === null || m.init === undefined) ? '—' : m.init;
+    if (IS_DM) {
+      iEl.title = 'Click to set this member’s own initiative';
+      iEl.style.cursor = 'text';
+      iEl.addEventListener('click', () => editGroupMemberInit(iEl, c.npcId, m.id, m.init));
+    }
+    r.appendChild(iEl);
+
+    const nEl = document.createElement('span');
+    nEl.className = 'init-gm-name';
+    nEl.textContent = m.name;
+    nEl.title = m.splitNpcId ? 'Open this creature’s own sheet' : 'Open the group’s sheet';
+    nEl.addEventListener('click', () => {
+      const target = m.splitNpcId || c.npcId;
+      if (typeof selectNpc === 'function') selectNpc(target);
+    });
+    r.appendChild(nEl);
+
+    const dots = combatantConditionDots(m.conditions);
+    if (dots) r.appendChild(dots);
+
+    const hpEl = document.createElement('span');
+    hpEl.className = 'init-gm-hp';
+    if (IS_DM) {
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.value = (m.hp === null || m.hp === undefined) ? '' : m.hp;
+      inp.title = 'Current HP';
+      inp.addEventListener('change', () => updateGroupMember(c.npcId, m.id, { hp: inp.value }));
+      hpEl.appendChild(inp);
+      hpEl.appendChild(document.createTextNode('/' + (m.hpMax ?? '—')));
+    } else {
+      hpEl.textContent = (m.hp ?? '—') + '/' + (m.hpMax ?? '—');
+    }
+    r.appendChild(hpEl);
+
+    if (m.ac) {
+      const acEl = document.createElement('span');
+      acEl.className = 'init-gm-ac';
+      acEl.textContent = 'AC ' + String(m.ac).replace(/\s*\(.*\)$/, '');
+      acEl.title = 'AC ' + m.ac;
+      r.appendChild(acEl);
+    }
+
+    if (IS_DM) {
+      if (m.splitNpcId) {
+        const tag = document.createElement('span');
+        tag.className = 'init-gm-splitoff'; tag.textContent = 'split';
+        tag.title = 'Promoted to its own sheet — no longer part of the pack';
+        r.appendChild(tag);
+      } else {
+        const sp = document.createElement('button');
+        sp.className = 'init-gm-split'; sp.textContent = 'split';
+        sp.title = 'Give this one its own full NPC sheet and its own initiative row';
+        sp.addEventListener('click', () => splitGroupMember(c.npcId, m.id));
+        r.appendChild(sp);
+      }
+    }
+    table.appendChild(r);
+  });
+  return table;
+}
+
+// Inline editor for one member's own initiative roll (the group average follows).
+function editGroupMemberInit(cell, groupNpcId, memberId, current) {
+  const inp = document.createElement('input');
+  inp.type = 'number'; inp.className = 'init-init-edit';
+  inp.value = (current === null || current === undefined) ? '' : current;
+  cell.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const commit = save => {
+    if (done) return; done = true;
+    if (save) updateGroupMember(groupNpcId, memberId, { init: inp.value });
+    else renderInitiative();
+  };
+  inp.addEventListener('blur', () => commit(true));
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+    if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+  });
+}
+
+async function updateGroupMember(groupNpcId, memberId, patch) {
+  try {
+    const d = await fetch('/api/combat/group/' + encodeURIComponent(groupNpcId) + '/member', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId, ...patch })
+    }).then(r => r.json());
+    if (d && d.died && d.member) notifyGroupDeaths([{ name: d.member.name }], d.living);
+  } catch (_) {}
+}
+
+// Damage the pack as a whole. The server applies it to the first living member and
+// overflows into the next, then tells us who died.
+async function applyGroupDamage(groupNpcId, amount) {
+  try {
+    const d = await fetch('/api/combat/group/' + encodeURIComponent(groupNpcId) + '/damage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount })
+    }).then(r => r.json());
+    if (d && d.killed && d.killed.length) notifyGroupDeaths(d.killed, d.living);
+  } catch (_) {}
+}
+
+// The DM asked to be told when the pack's count drops — a death is easy to miss when it is
+// buried in a total. Uses the roll log (already docked and visible) rather than a modal, so
+// it never interrupts what the DM is doing mid-fight.
+function notifyGroupDeaths(killed, living) {
+  const names = killed.map(k => k.name).join(', ');
+  const msg = names + (killed.length > 1 ? ' died' : ' died') + ' — ' + living + ' left standing';
+  if (window.DiceRoll && typeof DiceRoll.emit === 'function') {
+    DiceRoll.emit({ who: 'Combat', action: 'Creature down', total: '×' + living, detail: msg, extra: null });
+  }
+  showGroupDeathToast(msg);
+}
+
+// A brief, self-dismissing banner so the drop in numbers is impossible to miss.
+function showGroupDeathToast(msg) {
+  let el = document.getElementById('groupDeathToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'groupDeathToast';
+    el.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:300;' +
+      'background:#2a1408;border:1px solid #a0602a;color:#f0c86a;font-family:Cinzel,serif;font-size:0.75rem;' +
+      'padding:8px 14px;border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.6);pointer-events:none;transition:opacity .3s';
+    document.body.appendChild(el);
+  }
+  el.textContent = '☠ ' + msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, 3200);
+}
+
+async function splitGroupMember(groupNpcId, memberId) {
+  try {
+    const d = await fetch('/api/combat/group/' + encodeURIComponent(groupNpcId) + '/split', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId })
+    }).then(r => r.json());
+    if (d && d.ok && d.npcId) {
+      if (typeof loadSidebar === 'function') await loadSidebar();
+      if (typeof selectNpc === 'function') await selectNpc(d.npcId);
+    }
+  } catch (_) {}
 }
 
 // Bloodied ≤50% HP, dying ≤10% HP (not dead at 0, which is greyed separately).
@@ -5075,7 +5370,15 @@ async function openMonsterTemplatePicker(mode) {
       b.innerHTML = '<span>' + escHtml(t.name) + '</span>' +
                     '<span class="mtp-meta">' + escHtml(t.size || '') + ' ' + escHtml(t.type || '') + '</span>' +
                     '<span class="mtp-cr">CR ' + escHtml(String(t.cr || '—')) + '</span>';
-      b.addEventListener('click', () => { close(); spawnMonsterFromTemplate(t.templateId); });
+      b.addEventListener('click', () => {
+        if (mode === 'group') {
+          const n = parseInt(prompt(`How many ${t.name}s?`, '4'), 10);
+          if (!Number.isFinite(n) || n < 2) return;   // cancelled, or not actually a group
+          close(); spawnMonsterGroup(t.templateId, n);
+        } else {
+          close(); spawnMonsterFromTemplate(t.templateId);
+        }
+      });
       listEl.appendChild(b);
     });
   }
@@ -5099,6 +5402,30 @@ async function spawnMonsterFromTemplate(templateId) {
     if (!d || !d.ok) return;
     await loadSidebar();         // refresh the sidebar so the new monster is listed
     await selectNpc(d.npcId);    // and open it
+  } catch (_) {}
+}
+
+// Spawn a pack: one sheet holding the shared stat block plus `count` members, each with its
+// own rolled HP. The group is added to the combat tracker as a single entry.
+async function spawnMonsterGroup(templateId, count) {
+  try {
+    const d = await fetch('/api/monster-templates/' + encodeURIComponent(templateId) + '/spawn-group', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count })
+    }).then(r => r.json());
+    if (!d || !d.ok) return;
+    // Put the pack straight into the tracker — that is the point of a group.
+    if (combatantIndex(d.npcId) < 0) {
+      combatState.combatants.push({
+        npcId: d.npcId, name: `${d.name} ×${d.count}`, init: null,
+        hp: null, hpMax: null, isPlayer: false, conditions: [], attacks: [],
+        isGroup: true, expanded: false, members: d.members
+      });
+      sortCombat();
+      renderInitiative();
+      saveCombat();
+    }
+    if (typeof loadSidebar === 'function') await loadSidebar();
+    if (typeof selectNpc === 'function') await selectNpc(d.npcId);
   } catch (_) {}
 }
 
