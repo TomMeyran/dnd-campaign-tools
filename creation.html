@@ -311,17 +311,30 @@ function buildMonsterList(list, attack) {
     const ni = el('input'); ni.placeholder = attack ? 'Bite' : 'Keen Smell'; ni.value = val.name || '';
     nf.appendChild(ni); head.appendChild(nf);
 
-    let bi = null, di = null;
+    let bi = null, di = null, ti = null;
     if (attack) {
       const bf = el('div', 'field'); bf.style.flex = '0 0 90px';
       bf.appendChild(el('label', null, 'To hit'));
       bi = el('input'); bi.placeholder = '+5'; bi.value = val.bonus || '';
       bf.appendChild(bi); head.appendChild(bf);
 
-      const df = el('div', 'field'); df.style.flex = '0 0 130px';
+      const df = el('div', 'field'); df.style.flex = '0 0 110px';
       df.appendChild(el('label', null, 'Damage'));
       di = el('input'); di.placeholder = '2d6+3'; di.value = val.damage || '';
       df.appendChild(di); head.appendChild(df);
+
+      // Damage type is a separate field here for clarity, but it is STORED appended
+      // to the damage string ("2d6+3 slashing"). That is what the monster sheet
+      // expects: its damage roller strips the dice out of that same string to
+      // label the roll, so a type kept in its own key would never be shown.
+      const tf = el('div', 'field'); tf.style.flex = '0 0 120px';
+      tf.appendChild(el('label', null, 'Damage type'));
+      ti = el('select');
+      ['', 'slashing', 'piercing', 'bludgeoning', 'fire', 'cold', 'lightning', 'thunder',
+       'acid', 'poison', 'necrotic', 'radiant', 'psychic', 'force']
+        .forEach(o => { const op = el('option', null, o === '' ? '—' : o); op.value = o; ti.appendChild(op); });
+      ti.value = val._dmgType || '';
+      tf.appendChild(ti); head.appendChild(tf);
     }
 
     const rm = el('button', 'btn btn-danger btn-sm', '✕'); rm.type = 'button'; rm.title = 'Remove';
@@ -343,19 +356,29 @@ function buildMonsterList(list, attack) {
       pull.title = 'Extract the to-hit bonus and damage dice from the text above';
       pull.addEventListener('click', () => {
         const got = parseAttackText(ta.value);
-        if (!got.bonus && !got.damage) { toast('No “+N to hit” or damage dice found in that text', 'err'); return; }
+        if (!got.bonus && !got.damage && !got.dmgType) { toast('No “+N to hit” or damage dice found in that text', 'err'); return; }
         if (got.bonus) bi.value = got.bonus;
         if (got.damage) di.value = got.damage;
-        toast('Read ' + [got.bonus && 'to-hit ' + got.bonus, got.damage && 'damage ' + got.damage].filter(Boolean).join(', '));
+        if (got.dmgType) ti.value = got.dmgType;
+        toast('Read ' + [got.bonus && 'to-hit ' + got.bonus,
+                         got.damage && 'damage ' + got.damage,
+                         got.dmgType].filter(Boolean).join(', '));
       });
       r.appendChild(pull);
     }
 
-    const entry = { ni, ta, bi, di };
+    const entry = { ni, ta, bi, di, ti };
     wrap._rows.push(entry);
     rowsBox.appendChild(r);
   };
-  (list || []).forEach(addRow);
+  // Split a stored "2d6+3 slashing" into its dice and its type so each lands in
+  // its own input; _collect() rejoins them.
+  (list || []).map(x => {
+    if (!attack || !x.damage) return x;
+    const m = String(x.damage).match(/^\s*([^A-Za-z]*(?:\d+d\d+[^A-Za-z]*)?)\s*([A-Za-z][A-Za-z ]*)?\s*$/);
+    if (!m) return x;
+    return { ...x, damage: (m[1] || '').trim(), _dmgType: (m[2] || '').trim().toLowerCase() };
+  }).forEach(addRow);
   const add = el('button', 'btn btn-sm', attack ? '+ Add action' : '+ Add entry');
   add.type = 'button'; add.style.marginTop = '4px';
   add.addEventListener('click', () => addRow());
@@ -363,7 +386,14 @@ function buildMonsterList(list, attack) {
   wrap._collect = () => wrap._rows.map(x => {
     const o = { name: x.ni.value.trim(), desc: x.ta.value.trim() };
     if (x.bi) { const b = x.bi.value.trim(); if (b) o.bonus = b; }
-    if (x.di) { const d = x.di.value.trim(); if (d) o.damage = d; }
+    if (x.di) {
+      const d = x.di.value.trim();
+      const ty = x.ti ? x.ti.value.trim() : '';
+      // Store as one string ("2d6+3 slashing") — the sheet's damage roller reads
+      // the type out of this field, so keeping it separate would lose it.
+      if (d) o.damage = ty ? d + ' ' + ty : d;
+      else if (ty) o.damage = ty;
+    }
     return o;
   }).filter(o => o.name || o.desc);
   return wrap;
@@ -382,9 +412,14 @@ function parseAttackText(text) {
   const b = t.match(/([+\-]\s?\d+)\s*to\s*hit/i);
   let d = t.match(/\((\d+d\d+(?:\s*[+\-]\s*\d+)?)\)/);
   if (!d) d = t.match(/hit\s*:?\s*(\d+)\s+\w+\s+damage/i);
+  // "…(2d6 + 3) slashing damage" → slashing. Restricted to the real 5e types so a
+  // stray word before "damage" can't be mistaken for one.
+  const TYPES = 'slashing|piercing|bludgeoning|fire|cold|lightning|thunder|acid|poison|necrotic|radiant|psychic|force';
+  const ty = t.match(new RegExp('(' + TYPES + ')\\s+damage', 'i'));
   return {
     bonus: b ? b[1].replace(/\s/g, '') : '',
-    damage: d ? d[1].replace(/\s+/g, '') : ''
+    damage: d ? d[1].replace(/\s+/g, '') : '',
+    dmgType: ty ? ty[1].toLowerCase() : ''
   };
 }
 
