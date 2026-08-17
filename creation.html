@@ -188,6 +188,15 @@ const TYPES = {
       { k:'dmgRes', label:'Damage resistances', full:true },
       { k:'dmgImm', label:'Damage immunities', full:true },
       { k:'condImm', label:'Condition immunities', full:true },
+      // The four repeating blocks the monster sheet renders. `actions` carries the
+      // to-hit and damage fields the attack panel and the dice roller read; the
+      // other three are name + description only, matching msRepeating in npc_tool.
+      { k:'traits',    label:'Traits (passive features, Spellcasting, Innate Spellcasting)', type:'mlist', full:true },
+      { k:'actions',   label:'Actions (attacks, breath weapons, Multiattack)', type:'mlist', attack:true, full:true },
+      { k:'reactions', label:'Reactions', type:'mlist', full:true },
+      { k:'legendary', label:'Legendary actions', type:'mlist', full:true },
+      { k:'legendaryDesc', label:'Legendary actions preamble', type:'textarea', full:true, placeholder:'The creature can take 3 legendary actions…' },
+      { k:'lairActions', label:'Lair actions', type:'textarea', full:true },
     ],
     cols: ['cr','type','size'],   // promoted to real columns; the rest live in data
   },
@@ -260,6 +269,11 @@ function buildForm(values) {
       area.appendChild(field); flush(); return;
     } else if (f.type === 'traits') {
       input = buildTraits(values[f.k] || []); field.appendChild(input); area.appendChild(field); flush(); return;
+    } else if (f.type === 'mlist') {
+      // Set the id here: this branch returns before the shared `input.id` line below.
+      input = buildMonsterList(values[f.k] || [], !!f.attack);
+      input.id = 'f_' + f.k;
+      field.appendChild(input); area.appendChild(field); flush(); return;
     } else {
       input = el('input'); input.type = f.type === 'number' ? 'number' : 'text';
       if (f.placeholder) input.placeholder = f.placeholder;
@@ -272,6 +286,106 @@ function buildForm(values) {
   });
   flush();
   buildActions();
+}
+
+/* Monster repeating block (traits / actions / reactions / legendary actions).
+   Each row is { name, desc }; when `attack` is set the row also carries
+   { bonus, damage } — the two fields the monster sheet's attack rows and the
+   dice roller read, so an action entered here is immediately rollable.
+
+   Attacks may be written either way round: fill in Hit/Dmg directly, or paste
+   the book's sentence into the description and press ⤒ to pull the numbers out
+   of it. Spellcasting is just a trait whose description holds the spell list —
+   that is how the sheet stores it, so it round-trips unchanged. */
+function buildMonsterList(list, attack) {
+  const wrap = el('div'); wrap._rows = [];
+  const rowsBox = el('div');
+  const addRow = (val) => {
+    val = val || { name:'', desc:'', bonus:'', damage:'' };
+    const r = el('div', 'ml-row');
+    r.style.cssText = 'border:1px solid var(--brd,#3a2a10);border-radius:4px;padding:6px 8px;margin-bottom:6px';
+
+    const head = el('div'); head.style.cssText = 'display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap';
+    const nf = el('div', 'field'); nf.style.flex = '1 1 190px';
+    nf.appendChild(el('label', null, 'Name'));
+    const ni = el('input'); ni.placeholder = attack ? 'Bite' : 'Keen Smell'; ni.value = val.name || '';
+    nf.appendChild(ni); head.appendChild(nf);
+
+    let bi = null, di = null;
+    if (attack) {
+      const bf = el('div', 'field'); bf.style.flex = '0 0 90px';
+      bf.appendChild(el('label', null, 'To hit'));
+      bi = el('input'); bi.placeholder = '+5'; bi.value = val.bonus || '';
+      bf.appendChild(bi); head.appendChild(bf);
+
+      const df = el('div', 'field'); df.style.flex = '0 0 130px';
+      df.appendChild(el('label', null, 'Damage'));
+      di = el('input'); di.placeholder = '2d6+3'; di.value = val.damage || '';
+      df.appendChild(di); head.appendChild(df);
+    }
+
+    const rm = el('button', 'btn btn-danger btn-sm', '✕'); rm.type = 'button'; rm.title = 'Remove';
+    rm.addEventListener('click', () => { rowsBox.removeChild(r); wrap._rows = wrap._rows.filter(x => x !== entry); });
+    head.appendChild(rm);
+    r.appendChild(head);
+
+    const ta = el('textarea');
+    ta.placeholder = attack
+      ? 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) piercing damage.'
+      : 'Description…';
+    ta.value = val.desc || '';
+    ta.style.cssText = 'width:100%;margin-top:6px;min-height:54px';
+    r.appendChild(ta);
+
+    if (attack) {
+      const pull = el('button', 'btn btn-sm', '⤒ Read numbers from the description');
+      pull.type = 'button'; pull.style.marginTop = '4px';
+      pull.title = 'Extract the to-hit bonus and damage dice from the text above';
+      pull.addEventListener('click', () => {
+        const got = parseAttackText(ta.value);
+        if (!got.bonus && !got.damage) { toast('No “+N to hit” or damage dice found in that text', 'err'); return; }
+        if (got.bonus) bi.value = got.bonus;
+        if (got.damage) di.value = got.damage;
+        toast('Read ' + [got.bonus && 'to-hit ' + got.bonus, got.damage && 'damage ' + got.damage].filter(Boolean).join(', '));
+      });
+      r.appendChild(pull);
+    }
+
+    const entry = { ni, ta, bi, di };
+    wrap._rows.push(entry);
+    rowsBox.appendChild(r);
+  };
+  (list || []).forEach(addRow);
+  const add = el('button', 'btn btn-sm', attack ? '+ Add action' : '+ Add entry');
+  add.type = 'button'; add.style.marginTop = '4px';
+  add.addEventListener('click', () => addRow());
+  wrap.appendChild(rowsBox); wrap.appendChild(add);
+  wrap._collect = () => wrap._rows.map(x => {
+    const o = { name: x.ni.value.trim(), desc: x.ta.value.trim() };
+    if (x.bi) { const b = x.bi.value.trim(); if (b) o.bonus = b; }
+    if (x.di) { const d = x.di.value.trim(); if (d) o.damage = d; }
+    return o;
+  }).filter(o => o.name || o.desc);
+  return wrap;
+}
+
+/* Pull "+7 to hit" and "(2d6 + 3)" out of a stat-block sentence. Tolerates the
+   OCR damage these imported blocks carry ("t0 hit", "2dl0", "2d1 0"). */
+function parseAttackText(text) {
+  const t = String(text || '')
+    .replace(/\bt0\b/gi, 'to').replace(/\bh\s*i\s*t\b/gi, 'hit')
+    .replace(/([\dOl])\s*d\s*([\dOlI])\s*([\dOlI])?/gi, (m, a, b, c) =>
+      (a === 'O' ? '0' : a === 'l' ? '1' : a) + 'd' +
+      ((b === 'l' || b === 'I') ? '1' : b === 'O' ? '0' : b) +
+      (c ? ((c === 'l' || c === 'I') ? '1' : c === 'O' ? '0' : c) : ''))
+    .replace(/(\d)\s+(\d)/g, '$1$2');
+  const b = t.match(/([+\-]\s?\d+)\s*to\s*hit/i);
+  let d = t.match(/\((\d+d\d+(?:\s*[+\-]\s*\d+)?)\)/);
+  if (!d) d = t.match(/hit\s*:?\s*(\d+)\s+\w+\s+damage/i);
+  return {
+    bonus: b ? b[1].replace(/\s/g, '') : '',
+    damage: d ? d[1].replace(/\s+/g, '') : ''
+  };
 }
 
 // Additional rolls repeater (weapons): each row = { title, dice }
@@ -483,6 +597,14 @@ function buildRow() {
     md.cr   = fv('cr');
     md.size = fv('size');
     md.type = fv('type');
+    md.legendaryDesc = fv('legendaryDesc');
+    md.lairActions   = fv('lairActions');
+    // The four repeating blocks. Collected from their editors, so anything the DM
+    // added here lands in exactly the shape the monster sheet renders.
+    ['traits','actions','reactions','legendary'].forEach(k => {
+      const ed = document.getElementById('f_' + k);
+      if (ed && ed._collect) md[k] = ed._collect();
+    });
     const mrow = {
       template_id: editingId || ('custom_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')),
       name,
@@ -582,9 +704,13 @@ function editEntry(e) {
     if (data.languageChoice) v.languageChoice = data.languageChoice;
   } else if (currentType === 'monsters') {
     v.name = e._row.name;
-    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm']
+    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions']
       .forEach(k => { if (data[k] != null) v[k] = data[k]; });
     ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => { v[k] = (data[k] != null ? data[k] : 10); });
+    // Repeating blocks — copied so editing the form can't mutate the loaded row.
+    ['traits','actions','reactions','legendary'].forEach(k => {
+      v[k] = Array.isArray(data[k]) ? data[k].map(x => ({ ...x })) : [];
+    });
   } else if (currentType === 'races') {
     v.name = e._row.name;
     ['size','speed','darkvision','languageChoice'].forEach(k => { if (data[k] != null) v[k] = data[k]; });
