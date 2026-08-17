@@ -1876,25 +1876,35 @@ function getAllNpcImages() {
 }
 
 //  DM DETECTION 
+// A direct connection from this machine — i.e. the DM's own browser, not a player
+// arriving through the Cloudflare tunnel. The CF headers are injected by cloudflared
+// before the request reaches Express, and cloudflared itself connects from 127.0.0.1,
+// so those headers must be ruled out BEFORE trusting the socket address.
+function isLocalRequest(req) {
+  if (req.headers['cf-ray'])           return false;
+  if (req.headers['cf-connecting-ip']) return false;
+  const ip = req.socket.remoteAddress || '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 function isDM(req) {
+  // ?forgetme is clearing the cookies on this very response, so ignore whatever
+  // the browser still sent and fall through to what this machine is by default.
+  if (req._forgotten) return isLocalRequest(req);
+
   // A browser that authenticated with the DM key (?dmkey=) is the DM anywhere,
   // including over the tunnel. (helpers defined in the PLAYER IDENTITY block)
   if (req._isDmCookie || hasDmCookie(req)) return true;
 
   // A browser carrying a PLAYER identity is that player, never the DM — even on
   // localhost. Without this, opening a player link on the DM's own machine still
-  // resolved to the DM (the localhost check below fires first), so the link could
-  // not be tested and a player sheet silently opened in DM view.
-  // The explicit DM key above still wins, so ?dmkey= gets the DM's role back.
+  // resolved to the DM (the localhost check fires first), so the link could not be
+  // tested and a player sheet silently opened in DM view.
+  // On the DM's machine this only applies to a ?key= present in THIS request (a
+  // preview); no cookie is stored, so the next plain request is the DM again.
   if (req._playerPid || verifyPid(parseCookies(req).pid)) return false;
 
-  // Otherwise only a direct localhost connection is the DM.
-  // CF tunnel headers are injected by cloudflared before reaching Express.
-  // cloudflared connects from 127.0.0.1, so the IP check must come AFTER these.
-  if (req.headers['cf-ray'])           return false;
-  if (req.headers['cf-connecting-ip']) return false;
-  const ip = req.socket.remoteAddress || '';
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  return isLocalRequest(req);
 }
 
 function dmOnly(req, res, next) {
@@ -1957,6 +1967,7 @@ function touchPlayer(pid) {
 }
 // The player driving the current request (from ?key= this request, or the cookie).
 function currentPlayer(req) {
+  if (req._forgotten) return null;          // ?forgetme is clearing identity on this response
   if (req._playerPid) return getPlayer(req._playerPid);
   const pid = verifyPid(parseCookies(req).pid);
   return pid ? getPlayer(pid) : null;
@@ -2256,9 +2267,31 @@ app.use((req, res, next) => {
     const p = getPlayerByToken(String(key));
     if (p) {
       req._playerPid = p.pid;
-      cookies.push(`pid=${encodeURIComponent(signPid(p.pid))}; Path=/; Max-Age=${YEAR}; SameSite=Lax; HttpOnly`);
-      touchPlayer(p.pid);
+      // On the DM's own machine a player link is a PREVIEW: adopt the identity for
+      // this request only and set no cookie, so checking what a player sees doesn't
+      // convert the DM's browser into that player for the next year. Real players
+      // reach the server over the tunnel and still get the persistent cookie they
+      // need to stay logged in.
+      if (isLocalRequest(req)) {
+        req._previewPlayer = true;
+      } else {
+        cookies.push(`pid=${encodeURIComponent(signPid(p.pid))}; Path=/; Max-Age=${YEAR}; SameSite=Lax; HttpOnly`);
+        touchPlayer(p.pid);
+      }
     }
+  }
+
+  // ?forgetme  — drop any stored identity and go back to being whoever this
+  // machine is by default (the DM on localhost). Needed because a player cookie
+  // otherwise lasts a year: without this, a browser that once opened a player
+  // link has no way back short of clearing site data by hand.
+  if (req.query && req.query.forgetme !== undefined) {
+    req._playerPid = null;
+    req._isDmCookie = false;
+    req._forgotten = true;
+    cookies.length = 0;
+    cookies.push('pid=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly');
+    cookies.push('dm=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly');
   }
 
   if (cookies.length) res.setHeader('Set-Cookie', cookies);
