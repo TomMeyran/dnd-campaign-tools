@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Database Tool — Adamat</title>
+<style>
+:root {
+  --bg:      #0d1117;
+  --srf:     #161b22;
+  --srf2:    #21262d;
+  --srf3:    #2d333b;
+  --brd:     #30363d;
+  --brd2:    #484f58;
+  --txt:     #cdd9e5;
+  --txt2:    #8b949e;
+  --txt3:    #545d68;
+  --gold:    #d4a017;
+  --gold2:   #a07810;
+  --danger:  #c0392b;
+  --ok:      #27ae60;
+  --r:       4px;
+  --fh: 'Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif;
+  --fb: 'Segoe UI',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+  --fd: 'Consolas','Courier New',Courier,monospace;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* Custom arrow; inherited by everything. Clickable elements override
+   with url('/art/link.cur'), pointer. Paths are root-absolute. */
+html,body{cursor:url('/art/pointer.cur'), default}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--txt);font-family:var(--fb);font-size:13px;display:flex;flex-direction:column;height:100vh}
+
+/* HEADER */
+.app-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:var(--srf);border-bottom:1px solid var(--brd);flex-shrink:0}
+.app-title{font-family:var(--fh);font-size:20px;font-weight:600;color:var(--gold);letter-spacing:.03em}
+.app-title small{font-family:var(--fb);font-size:12px;color:var(--txt3);margin-left:10px;font-weight:400;letter-spacing:0}
+.save-st{font-size:12px;color:var(--txt3);display:flex;align-items:center;gap:8px}
+.save-st.saved{color:var(--ok)}
+.save-st.dirty{color:var(--gold)}
+.save-st.err{color:var(--danger)}
+
+/* MODE BAR */
+.mode-bar{display:flex;gap:8px;padding:8px 20px;background:var(--srf);border-bottom:1px solid var(--brd);flex-shrink:0}
+.mode-btn{font-family:var(--fb);font-size:13px;padding:6px 16px;border:1px solid var(--brd);border-radius:var(--r);cursor:url('/art/link.cur'), pointer;background:var(--srf2);color:var(--txt2);transition:all .12s}
+.mode-btn:hover{color:var(--txt);background:var(--srf3)}
+.mode-btn.active{background:var(--gold2);border-color:var(--gold);color:#000;font-weight:600}
+/* ── Monster library editor ── */
+.mon-table th.mon-ab{width:46px;text-align:center}
+.mcell{width:100%;background:var(--srf2);border:1px solid var(--brd);border-radius:3px;color:var(--txt);
+  font-family:var(--fb);font-size:12px;padding:3px 5px}
+.mcell:focus{outline:none;border-color:var(--gold)}
+.mon-ab-in{width:42px;text-align:center;font-variant-numeric:tabular-nums}
+.mon-sm{width:52px;text-align:center}
+.mon-src{font-size:11px;color:var(--txt3);white-space:nowrap;text-align:center}
+/* A row whose ability scores look wrong — all still at the 10 default, or a value
+   outside the legal 1–30 range. Almost always a bad OCR read from a scanned book. */
+.mon-row.mon-suspect{background:rgba(180,80,20,.10)}
+.mon-row.mon-suspect td:first-child{box-shadow:inset 3px 0 0 #c8641e}
+.mon-row.dirty td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
+
+/* SUB TABS (equipment categories OR table selector) */
+.tab-bar{display:flex;align-items:flex-end;gap:2px;padding:10px 20px 0;background:var(--srf);border-bottom:1px solid var(--brd);flex-shrink:0;flex-wrap:wrap}
+.tab-btn{font-family:var(--fb);font-size:13px;padding:6px 15px;border:1px solid transparent;border-bottom:none;border-radius:var(--r) var(--r) 0 0;cursor:url('/art/link.cur'), pointer;background:transparent;color:var(--txt2);transition:all .12s;position:relative;bottom:-1px;white-space:nowrap}
+.tab-btn:hover{color:var(--txt);background:var(--srf2)}
+.tab-btn.active{background:var(--bg);color:var(--txt);border-color:var(--brd);border-bottom-color:var(--bg)}
+.tab-ct{background:var(--srf3);color:var(--txt2);font-size:10px;padding:1px 6px;border-radius:10px;margin-left:5px;font-variant-numeric:tabular-nums}
+.tab-btn.active .tab-ct{background:var(--gold2);color:#000}
+
+/* TOOLBAR */
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 20px;background:var(--bg);border-bottom:1px solid var(--brd);flex-shrink:0;flex-wrap:wrap}
+.srch-wrap{position:relative;flex:1;min-width:160px;max-width:280px}
+.srch-wrap::before{content:'⌕';position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--txt3);font-size:14px;pointer-events:none}
+#searchInput{width:100%;padding:5px 8px 5px 26px;background:var(--srf);border:1px solid var(--brd);border-radius:var(--r);color:var(--txt);font-family:var(--fb);font-size:13px}
+#searchInput:focus{outline:none;border-color:var(--gold)}
+.btn{padding:5px 12px;border:1px solid var(--brd);border-radius:var(--r);background:var(--srf);color:var(--txt);cursor:url('/art/link.cur'), pointer;font-size:12px;font-family:var(--fb);transition:all .12s;white-space:nowrap}
+.btn:hover{background:var(--srf2);border-color:var(--brd2)}
+.btn.prim{background:var(--gold2);border-color:var(--gold);color:#000;font-weight:600}
+.btn.prim:hover{background:var(--gold)}
+.btn.dng{border-color:var(--danger);color:var(--danger)}
+.btn.dng:hover{background:var(--danger);color:#fff}
+.btn.xs{padding:3px 8px;font-size:11px}
+.btn.xs.save{border-color:var(--gold2);color:var(--gold)}
+.btn.xs.save:hover{background:var(--gold2);color:#000}
+.t-sep{width:1px;height:18px;background:var(--brd);flex-shrink:0}
+.tb-note{font-size:11px;color:var(--txt3);font-style:italic}
+
+/* TABLE WRAP */
+.table-wrap{flex:1;overflow:auto;padding:0 20px 20px}
+
+/* TABLE */
+.db-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:680px}
+.db-table thead{position:sticky;top:0;z-index:10}
+.db-table th{background:var(--srf2);color:var(--txt2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;padding:7px 5px;border-bottom:2px solid var(--brd2);text-align:left;white-space:nowrap}
+.th-drag{width:22px}
+.th-num{width:32px;text-align:right}
+.th-act{width:90px;text-align:right}
+
+/* ROWS */
+.db-row{border-left:3px solid;transition:filter .08s}
+.db-row:hover{filter:brightness(1.18)}
+.db-row.drag-over{outline:2px dashed var(--gold);outline-offset:-2px}
+.db-row td{padding:2px 4px;border-bottom:1px solid rgba(255,255,255,.03);vertical-align:middle}
+
+.td-drag{width:22px;text-align:center}
+.drag-hdl{cursor:grab;color:var(--txt3);font-size:13px;user-select:none;line-height:1}
+.drag-hdl:active{cursor:grabbing}
+
+.td-num{width:32px;text-align:right;color:var(--txt3);font-size:11px;font-family:var(--fd);font-variant-numeric:tabular-nums;padding-right:7px}
+
+.db-row input[type=text],
+.db-row input[type=number]{width:100%;background:transparent;border:1px solid transparent;border-radius:2px;color:var(--txt);font-family:var(--fb);font-size:12px;padding:3px 4px;transition:border-color .1s}
+.db-row input[type=number]{font-family:var(--fd);font-variant-numeric:tabular-nums;text-align:right}
+.db-row input:focus{outline:none;border-color:var(--gold);background:rgba(212,160,23,.06)}
+.db-row input:hover:not(:focus){border-color:var(--brd)}
+
+.db-row select{width:100%;background:var(--srf);border:1px solid transparent;border-radius:2px;color:var(--txt);font-family:var(--fb);font-size:12px;padding:3px 2px;cursor:url('/art/link.cur'), pointer}
+.db-row select:focus{outline:none;border-color:var(--gold)}
+.db-row select:hover{border-color:var(--brd)}
+.sel-5e{color:#58a6ff}
+.sel-3e{color:#d29922}
+
+.td-act{width:90px}
+.row-acts{display:flex;gap:1px;justify-content:flex-end;opacity:0;transition:opacity .1s}
+.db-row:hover .row-acts{opacity:1}
+.rbtn{background:none;border:none;cursor:url('/art/link.cur'), pointer;padding:3px 5px;border-radius:2px;font-size:12px;color:var(--txt2);transition:all .1s;line-height:1}
+.rbtn:hover{background:var(--srf3);color:var(--txt)}
+.rbtn.del:hover{color:var(--danger)}
+.rbtn.dup:hover{color:var(--ok)}
+
+.db-table tfoot td{padding:8px;border-top:1px solid var(--brd)}
+.add-foot{background:none;border:1px dashed var(--brd2);color:var(--txt2);border-radius:var(--r);padding:6px;cursor:url('/art/link.cur'), pointer;font-size:12px;font-family:var(--fb);transition:all .15s;width:100%}
+.add-foot:hover{border-color:var(--gold);color:var(--gold)}
+
+/* GENERIC TABLE EDITOR */
+.db-table.gen{table-layout:auto;min-width:100%}
+.db-table.gen th{cursor:url('/art/pointer.cur'), default}
+.db-table.gen th.th-pk{color:var(--gold)}
+.db-table.gen td{padding:3px 5px;vertical-align:top}
+.gen-row{border-left-color:var(--brd2)}
+.gen-row.new-row{border-left-color:var(--gold);background:rgba(212,160,23,.05)}
+.gen-row.dirty{border-left-color:var(--gold)}
+.gcell{width:100%;min-width:80px;background:var(--srf);border:1px solid var(--brd);border-radius:2px;color:var(--txt);font-family:var(--fb);font-size:12px;padding:3px 5px}
+.gcell:focus{outline:none;border-color:var(--gold);background:rgba(212,160,23,.06)}
+.gcell[readonly]{background:var(--srf2);color:var(--txt2);cursor:not-allowed;font-family:var(--fd)}
+textarea.gcell{resize:vertical;min-height:30px;line-height:1.4;white-space:pre}
+textarea.json-cell{font-family:var(--fd);font-size:11px;min-height:46px;color:#a5d6ff;min-width:220px}
+textarea.json-cell.bad{border-color:var(--danger);background:rgba(192,57,43,.08)}
+.td-act2{width:1%;white-space:nowrap;text-align:right}
+.grow-acts{display:flex;gap:4px;justify-content:flex-end}
+
+/* DM GATE */
+.dm-gate{flex:1;display:flex;align-items:center;justify-content:center;padding:40px;text-align:center}
+.dm-gate .box{max-width:420px;background:var(--srf);border:1px solid var(--brd2);border-radius:8px;padding:28px}
+.dm-gate h2{font-family:var(--fh);color:var(--gold);font-size:20px;margin-bottom:10px}
+.dm-gate p{color:var(--txt2);line-height:1.6;font-size:13px}
+
+/* MODALS */
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:100;align-items:center;justify-content:center}
+.modal.open{display:flex}
+.mbox{background:var(--srf);border:1px solid var(--brd2);border-radius:8px;padding:22px;max-width:660px;width:92%;max-height:85vh;display:flex;flex-direction:column;gap:12px}
+.mbox.sm{max-width:360px}
+.mtitle{font-family:var(--fh);font-size:17px;font-weight:600;color:var(--gold);border-bottom:1px solid var(--brd);padding-bottom:9px}
+.mbtns{display:flex;gap:8px;justify-content:flex-end}
+.mbtns.center{justify-content:center}
+.cmsg{color:var(--txt);font-size:14px;line-height:1.5;text-align:center}
+
+/* TOAST */
+.toast{position:fixed;bottom:20px;right:20px;background:var(--srf2);border:1px solid var(--brd2);border-left:3px solid var(--ok);border-radius:var(--r);padding:9px 15px;font-size:13px;color:var(--txt);z-index:200;transform:translateY(50px);opacity:0;transition:all .22s;pointer-events:none;max-width:60vw}
+.toast.show{transform:none;opacity:1}
+.toast.err{border-left-color:var(--danger)}
+
+/* SCROLLBARS */
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--srf3);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--brd2)}
+</style>
+</head>
+<body>
+
+<div class="app-hd">
+  <div><span class="app-title">⚔ Database Tool<small>Adamat — live map_data.db</small></span></div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <span class="save-st" id="saveSt">Loading…</span>
+  </div>
+</div>
+
+<div class="mode-bar" id="modeBar" style="display:none">
+  <button class="mode-btn active" data-mode="equipment">🎒 Equipment</button>
+  <button class="mode-btn" data-mode="monsters">👹 Monsters</button>
+  <button class="mode-btn" data-mode="tables">🗄 Database Tables</button>
+</div>
+
+<div class="tab-bar" id="subBar" style="display:none"></div>
+<div class="toolbar" id="toolbar" style="display:none"></div>
+
+<div class="table-wrap" id="tableWrap"></div>
+
+<div class="dm-gate" id="dmGate" style="display:none">
+  <div class="box">
+    <h2>DM only</h2>
+    <p>The database tool edits the live campaign database and is available only from the DM machine (localhost). Open it directly on the machine running the server.</p>
+  </div>
+</div>
+
+<!-- Confirm -->
+<div class="modal" id="confirmModal">
+  <div class="mbox sm">
+    <div class="mtitle" id="confirmTitle">Confirm</div>
+    <div class="cmsg" id="confirmMsg"></div>
+    <div class="mbtns center">
+      <button class="btn dng" id="confirmOk">Confirm</button>
+      <button class="btn" id="confirmCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+// ── STATE ─────────────────────────────────────────────────────────────────────
+let mode        = 'equipment';   // 'equipment' | 'monsters' | 'tables'
+// ── Monster library editor state ──
+// The stat block lives in monster_templates.data as one JSON blob, which the raw
+// table editor shows as a 1,700-character textarea. This mode unpacks the fields a
+// DM actually corrects — the six ability scores above all, since OCR'd imports get
+// them wrong most often — into ordinary inputs, and repacks on save.
+let monDB       = [];            // [{template_id,name,source,cr,...,data:{…}}]
+let monFilter   = 'all';         // 'all' | 'srd' | 'book' | 'suspect'
+let searchQ     = '';
+let confirmCb   = null;
+
+// equipment
+let eqDB        = { weapons: [], armor: [], utility: [] };
+let currentCat  = 'weapons';
+let dragSrcIdx  = null;
+let eqSaveTimer = null;
+
+// generic tables
+let tablesMeta   = [];    // [{name, columns, rowCount}]
+let currentTable = null;
+let tableInfo    = null;  // {table, columns, primaryKeys, rows}
+
+// ── EQUIPMENT SCHEMAS ─────────────────────────────────────────────────────────
+const SCHEMAS = {
+  weapons:[
+    {key:'name',      label:'Name',      type:'text',   w:'148px'},
+    {key:'cost',      label:'Cost',      type:'text',   w:'60px'},
+    {key:'damage',    label:'Damage',    type:'text',   w:'50px'},
+    {key:'damageType',label:'Dmg Type',  type:'select', w:'108px',
+     opts:['bludgeoning','piercing','slashing','fire','cold','lightning','acid','poison','radiant','necrotic','psychic','thunder','force','']},
+    {key:'weight',    label:'Wt.',       type:'number', w:'44px'},
+    {key:'type',      label:'Type',      type:'select', w:'80px',
+     opts:['simple','martial','exotic','magical','']},
+    {key:'properties',label:'Properties',type:'text',  w:'auto'},
+    {key:'edition',   label:'Ed.',       type:'select', w:'58px', opts:['5e','3.5e']},
+  ],
+  armor:[
+    {key:'name',     label:'Name',  type:'text',   w:'150px'},
+    {key:'cost',     label:'Cost',  type:'text',   w:'65px'},
+    {key:'ac',       label:'AC',    type:'number', w:'38px'},
+    {key:'type',     label:'Type',  type:'select', w:'73px',
+     opts:['light','medium','heavy','shield','']},
+    {key:'strength', label:'Str.',  type:'number', w:'38px'},
+    {key:'weight',   label:'Wt.',   type:'number', w:'44px'},
+    {key:'notes',    label:'Notes', type:'text',   w:'auto'},
+    {key:'edition',  label:'Ed.',   type:'select', w:'58px', opts:['5e','3.5e']},
+  ],
+  utility:[
+    {key:'name',    label:'Name',   type:'text',   w:'190px'},
+    {key:'cost',    label:'Cost',   type:'text',   w:'68px'},
+    {key:'weight',  label:'Wt.',    type:'number', w:'44px'},
+    {key:'notes',   label:'Notes',  type:'text',   w:'auto'},
+    {key:'edition', label:'Ed.',    type:'select', w:'58px', opts:['5e','3.5e']},
+  ]
+};
+const DEFAULTS = {
+  weapons:{name:'',cost:'',damage:'',damageType:'slashing',weight:0,type:'simple',properties:'',edition:'5e'},
+  armor:  {name:'',cost:'',ac:0,type:'light',strength:0,weight:0,notes:'',edition:'5e'},
+  utility:{name:'',cost:'',weight:0,notes:'',edition:'5e'},
+};
+const TYPE_HUES = {
+  weapons:{simple:128,martial:215,exotic:30,magical:270,'':90},
+  armor:  {light:162,medium:38,heavy:4,shield:202,'':90},
+  utility:{'':220}
+};
+function rowStyle(cat, item) {
+  const h = (TYPE_HUES[cat]||{})[item.type||''] ?? (TYPE_HUES[cat]||{})[''] ?? 90;
+  const is3 = item.edition === '3.5e';
+  return `background:hsl(${h},42%,${is3?7:10}%);border-left-color:hsl(${h},${is3?55:68}%,${is3?38:48}%)`;
+}
+
+// ── UTIL ──────────────────────────────────────────────────────────────────────
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function setStatus(txt, cls){ const el=document.getElementById('saveSt'); el.textContent=txt; el.className='save-st'+(cls?' '+cls:''); }
+
+// ══ CHROME (mode/sub-tabs/toolbar) ════════════════════════════════════════════
+function switchMode(m) {
+  mode = m; searchQ = '';
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  renderChrome();
+  if (m === 'equipment')    renderEquipment();
+  else if (m === 'monsters') { if (!monDB.length) loadMonsters(); else renderMonsters(); }
+  else renderTable();
+}
+
+function renderChrome() {
+  const sub = document.getElementById('subBar');
+  const tb  = document.getElementById('toolbar');
+  sub.style.display = ''; tb.style.display = '';
+
+  if (mode === 'equipment') {
+    sub.innerHTML = ['weapons','armor','utility'].map(c =>
+      `<button class="tab-btn${c===currentCat?' active':''}" onclick="switchCat('${c}')">${cap(c)} <span class="tab-ct">${eqDB[c].length}</span></button>`
+    ).join('');
+    tb.innerHTML = `
+      <div class="srch-wrap"><input type="text" id="searchInput" placeholder="Search by name…" autocomplete="off"></div>
+      <div class="t-sep"></div>
+      <button class="btn prim" onclick="addItem()">+ Add Item</button>
+      <button class="btn dng" onclick="resetEquipment()">↺ Reset to defaults</button>
+      <span class="tb-note">Saved live to the database — the NPC tool reads from here.</span>`;
+  } else if (mode === 'monsters') {
+    const n = k => monDB.filter(m => k === 'all' || (k === 'suspect' ? monSuspect(m) : m.source === k)).length;
+    sub.innerHTML = [['all','All'],['srd','SRD'],['book','From books'],['suspect','⚠ Needs checking']].map(([k,label]) =>
+      `<button class="tab-btn${k===monFilter?' active':''}" onclick="setMonFilter('${k}')">${label} <span class="tab-ct">${n(k)}</span></button>`
+    ).join('');
+    tb.innerHTML = `
+      <div class="srch-wrap"><input type="text" id="searchInput" placeholder="Search monsters…" autocomplete="off"></div>
+      <div class="t-sep"></div>
+      <button class="btn" onclick="loadMonsters()">⟳ Reload</button>
+      <span class="tb-note">Ability scores from scanned books are often wrong — “Needs checking” lists the suspect ones.</span>`;
+  } else {
+    sub.innerHTML = tablesMeta.map(t =>
+      `<button class="tab-btn${t.name===currentTable?' active':''}" data-tbl="${esc(t.name)}" onclick="selectTable('${esc(t.name)}')">${esc(t.name)} <span class="tab-ct">${t.rowCount}</span></button>`
+    ).join('') || '<span class="tb-note" style="padding:8px">No tables found.</span>';
+    tb.innerHTML = `
+      <div class="srch-wrap"><input type="text" id="searchInput" placeholder="Filter rows…" autocomplete="off"></div>
+      <div class="t-sep"></div>
+      <button class="btn prim" onclick="addTableRow()">+ Add Row</button>
+      <button class="btn" onclick="selectTable(currentTable)">⟳ Reload</button>
+      <span class="tb-note">Raw table editor — JSON columns are validated on save.</span>`;
+  }
+  const si = document.getElementById('searchInput');
+  if (si) { si.value = searchQ; si.addEventListener('input', e => {
+    searchQ = e.target.value;
+    if (mode === 'equipment') renderEquipment();
+    else if (mode === 'monsters') renderMonsters();
+    else renderTable();
+  }); }
+}
+function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+
+// ══ EQUIPMENT EDITOR ══════════════════════════════════════════════════════════
+function loadEquipment() {
+  return fetch('/api/equipment').then(r => r.json()).then(d => {
+    eqDB = {
+      weapons: Array.isArray(d.weapons) ? d.weapons : [],
+      armor:   Array.isArray(d.armor)   ? d.armor   : [],
+      utility: Array.isArray(d.utility) ? d.utility : [],
+    };
+  });
+}
+function saveEquipment() {
+  clearTimeout(eqSaveTimer);
+  setStatus('✓ Saved', 'saved');
+  return fetch('/api/equipment', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(eqDB)
+  }).then(r => r.json()).then(d => {
+    if (!d || !d.ok) { setStatus('Save failed', 'err'); showToast('Save failed', 'err'); }
+  }).catch(() => { setStatus('Save failed', 'err'); showToast('Save failed', 'err'); });
+}
+function markEqDirty() {
+  setStatus('Unsaved changes…', 'dirty');
+  clearTimeout(eqSaveTimer); eqSaveTimer = setTimeout(saveEquipment, 1000);
+}
+
+function eqFiltered() {
+  const q = searchQ.toLowerCase();
+  return eqDB[currentCat].map((item,i)=>({item,i})).filter(({item})=>!q||(item.name||'').toLowerCase().includes(q));
+}
+function buildCell(col, item) {
+  const v = item[col.key] ?? '';
+  if (col.type === 'select') {
+    const cls = col.key==='edition' ? (v==='3.5e'?'sel-3e':'sel-5e') : '';
+    const opts = col.opts.map(o=>`<option value="${esc(o)}"${String(o)===String(v)?' selected':''}>${o||'—'}</option>`).join('');
+    return `<select class="${cls}" data-key="${col.key}">${opts}</select>`;
+  }
+  return `<input type="${col.type==='number'?'number':'text'}" value="${esc(v)}" data-key="${col.key}" autocomplete="off">`;
+}
+function buildEqRow(di, origIdx, item, schema) {
+  let cells = `<td class="td-drag"><span class="drag-hdl" title="Drag to reorder">⠿</span></td><td class="td-num">${di+1}</td>`;
+  for (const col of schema) cells += `<td>${buildCell(col,item)}</td>`;
+  cells += `<td class="td-act"><div class="row-acts">
+    <button class="rbtn" data-act="up"  title="Move up">↑</button>
+    <button class="rbtn" data-act="dn"  title="Move down">↓</button>
+    <button class="rbtn dup" data-act="dup" title="Duplicate">⧉</button>
+    <button class="rbtn del" data-act="del" title="Delete">✕</button>
+  </div></td>`;
+  return `<tr class="db-row" draggable="true" data-orig="${origIdx}" style="${rowStyle(currentCat,item)}">${cells}</tr>`;
+}
+function renderEquipment() {
+  const schema = SCHEMAS[currentCat];
+  const rows   = eqFiltered();
+  const cols   = schema.length + 3;
+  const catLabel = cap(currentCat).replace(/s$/,'');
+  let head = `<tr><th class="th-drag"></th><th class="th-num">#</th>`;
+  for (const c of schema) head += `<th${c.w!=='auto'?` style="width:${c.w}"`:''}>${c.label}</th>`;
+  head += `<th class="th-act"></th></tr>`;
+  const body = rows.length
+    ? rows.map(({item,i},di)=>buildEqRow(di,i,item,schema)).join('')
+    : `<tr><td colspan="${cols}" style="text-align:center;padding:40px;color:var(--txt3);font-style:italic">${searchQ?'No items match your search.':'No items yet. Click "+ Add Item" to begin.'}</td></tr>`;
+  document.getElementById('tableWrap').innerHTML =
+    `<table class="db-table"><thead>${head}</thead><tbody id="tbd">${body}</tbody>
+     <tfoot><tr><td colspan="${cols}"><button class="add-foot" onclick="addItem()">+ Add ${catLabel}</button></td></tr></tfoot></table>`;
+  wireEqBody();
+  // refresh sub-tab counts
+  document.querySelectorAll('#subBar .tab-btn').forEach((b,i)=>{ const c=['weapons','armor','utility'][i]; const ct=b.querySelector('.tab-ct'); if(ct)ct.textContent=eqDB[c].length; });
+}
+function wireEqBody() {
+  const tbd = document.getElementById('tbd');
+  if (!tbd) return;
+  tbd.addEventListener('mousedown', e => {
+    const on = !!e.target.closest('.drag-hdl');
+    tbd.querySelectorAll('tr.db-row').forEach(r => r.draggable = on);
+  });
+  tbd.addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-orig]'); if (!tr) return;
+    const idx = +tr.dataset.orig, key = e.target.dataset.key; if (!key) return;
+    let val = e.target.value;
+    if (e.target.type === 'number') val = val===''?'':+val;
+    eqDB[currentCat][idx][key] = val;
+    if (key==='type'||key==='edition') {
+      tr.setAttribute('style', rowStyle(currentCat, eqDB[currentCat][idx]));
+      if (key==='edition') e.target.className = val==='3.5e'?'sel-3e':'sel-5e';
+    }
+    markEqDirty();
+  });
+  tbd.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]'); if (!btn) return;
+    const tr = btn.closest('tr[data-orig]'); if (!tr) return;
+    const idx = +tr.dataset.orig, act = btn.dataset.act;
+    if (act==='up')  moveItem(idx,-1);
+    if (act==='dn')  moveItem(idx, 1);
+    if (act==='dup') dupItem(idx);
+    if (act==='del') delItem(idx);
+  });
+  tbd.addEventListener('dragstart', e => {
+    const tr = e.target.closest('tr[data-orig]'); if (!tr) return;
+    dragSrcIdx = +tr.dataset.orig; e.dataTransfer.effectAllowed='move'; tr.style.opacity='.5';
+  });
+  tbd.addEventListener('dragend', () => {
+    dragSrcIdx = null;
+    tbd.querySelectorAll('tr').forEach(r => { r.style.opacity=''; r.classList.remove('drag-over'); });
+  });
+  tbd.addEventListener('dragover', e => {
+    e.preventDefault();
+    const tr = e.target.closest('tr[data-orig]');
+    tbd.querySelectorAll('.drag-over').forEach(r=>r.classList.remove('drag-over'));
+    if (tr && +tr.dataset.orig !== dragSrcIdx) tr.classList.add('drag-over');
+  });
+  tbd.addEventListener('drop', e => {
+    e.preventDefault();
+    tbd.querySelectorAll('.drag-over').forEach(r=>r.classList.remove('drag-over'));
+    const tr = e.target.closest('tr[data-orig]');
+    if (!tr || dragSrcIdx==null) return;
+    const dropIdx = +tr.dataset.orig; if (dragSrcIdx===dropIdx) return;
+    const items = eqDB[currentCat];
+    const [moved] = items.splice(dragSrcIdx, 1);
+    items.splice(dropIdx > dragSrcIdx ? dropIdx-1 : dropIdx, 0, moved);
+    dragSrcIdx = null; saveEquipment(); renderEquipment();
+  });
+}
+function addItem() {
+  eqDB[currentCat].push({...DEFAULTS[currentCat]});
+  saveEquipment(); renderEquipment();
+  requestAnimationFrame(()=>{ const last=document.querySelector('#tbd tr:last-child input'); if(last){ last.scrollIntoView({behavior:'smooth',block:'nearest'}); last.focus(); } });
+}
+function moveItem(idx, dir) {
+  const items = eqDB[currentCat], ni = idx+dir;
+  if (ni<0||ni>=items.length) return;
+  [items[idx],items[ni]] = [items[ni],items[idx]];
+  saveEquipment(); renderEquipment();
+}
+function dupItem(idx) {
+  const copy = {...eqDB[currentCat][idx], name:(eqDB[currentCat][idx].name||'')+' (copy)'};
+  eqDB[currentCat].splice(idx+1, 0, copy);
+  saveEquipment(); renderEquipment(); showToast('Item duplicated');
+}
+function delItem(idx) {
+  const name = eqDB[currentCat][idx].name || 'this item';
+  showConfirm(`Delete "${name}"?`, 'Delete Entry', ()=>{ eqDB[currentCat].splice(idx,1); saveEquipment(); renderEquipment(); showToast('Item deleted'); });
+}
+function switchCat(cat) {
+  currentCat = cat; searchQ='';
+  const si = document.getElementById('searchInput'); if (si) si.value='';
+  document.querySelectorAll('#subBar .tab-btn').forEach((b,i)=>b.classList.toggle('active',['weapons','armor','utility'][i]===cat));
+  renderEquipment();
+}
+function resetEquipment() {
+  showConfirm('Reset all equipment to the built-in defaults? Your custom weapons, armor and items will be lost.', 'Reset Equipment', () => {
+    fetch('/api/equipment/reset', { method:'POST' }).then(r=>r.json()).then(d=>{
+      if (d && d.ok) { loadEquipment().then(()=>{ renderChrome(); renderEquipment(); showToast('Equipment reset to defaults.'); }); }
+      else showToast('Reset failed', 'err');
+    }).catch(()=>showToast('Reset failed','err'));
+  });
+}
+
+// ══ GENERIC TABLE EDITOR ══════════════════════════════════════════════════════
+// ══ MONSTER LIBRARY EDITOR ════════════════════════════════════════════════════
+// monster_templates.data holds the whole stat block as JSON. Here the fields a DM
+// actually corrects get real inputs; everything else in the blob is preserved
+// untouched on save.
+const MON_ABIL = [['ms_str','STR'],['ms_dex','DEX'],['ms_con','CON'],['ms_int','INT'],['ms_wis','WIS'],['ms_cha','CHA']];
+
+// Which monsters look like a bad scan? Ability scores are the weak spot, and two
+// patterns give it away without needing any external reference:
+//   • every score still at the 10 default → the row was never read;
+//   • a score outside 1–30 → not a legal 5e value, so it's a misread.
+// Imported book monsters with a partial row are flagged too.
+function monSuspect(m) {
+  const d = m.data || {};
+  const vals = MON_ABIL.map(([k]) => Number(d[k]));
+  if (vals.every(v => v === 10)) return true;
+  if (vals.some(v => !Number.isFinite(v) || v < 1 || v > 30)) return true;
+  return false;
+}
+
+function setMonFilter(f) { monFilter = f; renderChrome(); renderMonsters(); }
+
+function loadMonsters() {
+  setStatus('Loading…');
+  return fetch('/api/db/table/monster_templates').then(r => r.json()).then(d => {
+    monDB = (d.rows || []).map(r => {
+      let data = {};
+      try { data = JSON.parse(r.data || '{}'); } catch (_) {}
+      return { ...r, data };
+    });
+    setStatus('Loaded', 'ok');
+    renderChrome();
+    renderMonsters();
+  }).catch(() => setStatus('Load failed', 'bad'));
+}
+
+function monFiltered() {
+  const q = searchQ.toLowerCase();
+  return monDB
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => monFilter === 'all' || (monFilter === 'suspect' ? monSuspect(m) : m.source === monFilter))
+    .filter(({ m }) => !q || String(m.name).toLowerCase().includes(q) || String(m.type || '').toLowerCase().includes(q));
+}
+
+function renderMonsters() {
+  const wrap = document.getElementById('tableWrap');
+  const rows = monFiltered();
+  const head = '<tr>' +
+    '<th>Name</th><th>Source</th><th>CR</th><th>AC</th><th>HP</th>' +
+    MON_ABIL.map(([, l]) => `<th class="mon-ab">${l}</th>`).join('') +
+    '<th class="td-act2">Row</th></tr>';
+  const body = rows.length ? rows.map(({ m, i }) => {
+    const d = m.data || {};
+    const warn = monSuspect(m) ? ' mon-suspect' : '';
+    const ab = MON_ABIL.map(([k]) =>
+      `<td><input class="mcell mon-ab-in" type="text" inputmode="numeric" data-f="${k}" value="${esc(d[k] ?? '')}"></td>`).join('');
+    return `<tr class="db-row mon-row${warn}" data-idx="${i}">
+      <td><input class="mcell" type="text" data-f="name" value="${esc(m.name || '')}"></td>
+      <td class="mon-src">${esc(m.source || '')}</td>
+      <td><input class="mcell mon-sm" type="text" data-f="cr" value="${esc(d.cr ?? m.cr ?? '')}"></td>
+      <td><input class="mcell" type="text" data-f="ac" value="${esc(d.ac ?? '')}"></td>
+      <td><input class="mcell" type="text" data-f="hp" value="${esc(d.hp ?? '')}"></td>
+      ${ab}
+      <td class="td-act2"><div class="grow-acts">
+        <button class="btn xs save" data-mact="save">Save</button>
+        <button class="btn xs dng" data-mact="del">✕</button></div></td></tr>`;
+  }).join('')
+   : `<tr><td colspan="${6 + MON_ABIL.length}" style="text-align:center;padding:40px;color:var(--txt3);font-style:italic">No monsters match.</td></tr>`;
+  wrap.innerHTML = `<table class="db-table gen mon-table"><thead>${head}</thead><tbody id="mtbd">${body}</tbody></table>`;
+  wireMonsterBody();
+}
+
+function wireMonsterBody() {
+  const tbd = document.getElementById('mtbd');
+  if (!tbd) return;
+  tbd.addEventListener('input', e => {
+    const tr = e.target.closest('tr'); if (tr) tr.classList.add('dirty');
+  });
+  tbd.addEventListener('click', e => {
+    const btn = e.target.closest('[data-mact]'); if (!btn) return;
+    const tr = btn.closest('tr'); if (!tr) return;
+    if (btn.dataset.mact === 'save') saveMonsterRow(tr);
+    if (btn.dataset.mact === 'del')  deleteMonsterRow(tr);
+  });
+}
+
+function saveMonsterRow(tr) {
+  const idx = +tr.dataset.idx;
+  const m = monDB[idx]; if (!m) return;
+  const get = f => { const el = tr.querySelector(`[data-f="${f}"]`); return el ? el.value.trim() : ''; };
+  // Merge onto the EXISTING blob so traits, actions and everything else survive.
+  const data = { ...m.data };
+  data.ac = get('ac'); data.hp = get('hp'); data.cr = get('cr');
+  MON_ABIL.forEach(([k]) => { const v = parseInt(get(k), 10); data[k] = Number.isFinite(v) ? v : 10; });
+  const name = get('name') || m.name;
+  data.name = name;
+  const row = { template_id: m.template_id, name, source: m.source, cr: data.cr,
+                type: m.type, size: m.size, data: JSON.stringify(data), created: m.created };
+  setStatus('Saving…');
+  fetch('/api/db/table/monster_templates/upsert', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ row })
+  }).then(r => r.json()).then(d => {
+    if (d && d.error) { setStatus(d.error, 'bad'); return; }
+    monDB[idx] = { ...m, name, cr: data.cr, data };
+    tr.classList.remove('dirty');
+    tr.classList.toggle('mon-suspect', monSuspect(monDB[idx]));
+    setStatus('Saved', 'ok');
+  }).catch(() => setStatus('Save failed', 'bad'));
+}
+
+function deleteMonsterRow(tr) {
+  const idx = +tr.dataset.idx;
+  const m = monDB[idx]; if (!m) return;
+  if (!confirm(`Delete the template "${m.name}"? Monsters already created from it are unaffected.`)) return;
+  fetch('/api/db/table/monster_templates/delete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: { template_id: m.template_id } })
+  }).then(r => r.json()).then(() => { setStatus('Deleted', 'ok'); loadMonsters(); })
+    .catch(() => setStatus('Delete failed', 'bad'));
+}
+
+function loadTablesList() {
+  return fetch('/api/db/tables').then(r => r.json()).then(d => {
+    tablesMeta = (d && d.tables) || [];
+    if (!currentTable && tablesMeta.length) currentTable = tablesMeta[0].name;
+  });
+}
+function selectTable(name) {
+  if (!name) return;
+  currentTable = name; searchQ='';
+  const si = document.getElementById('searchInput'); if (si) si.value='';
+  fetch(`/api/db/table/${encodeURIComponent(name)}`).then(r => r.json()).then(d => {
+    tableInfo = d;
+    document.querySelectorAll('#subBar .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tbl === name));
+    renderTable();
+  }).catch(()=>showToast('Failed to load table','err'));
+}
+function looksJson(v) {
+  if (typeof v !== 'string') return false;
+  const t = v.trim();
+  if (!(t.startsWith('{') || t.startsWith('['))) return false;
+  try { JSON.parse(t); return true; } catch(_) { return false; }
+}
+function isNumericType(t){ return /INT|REAL|NUM|DEC|FLOA|DOUB/i.test(t||''); }
+
+function buildGenericCell(col, v, isNew) {
+  const key = esc(col.name);
+  const pkAttr = col.pk ? ' data-pk="1"' : '';
+  const ro = (col.pk && !isNew) ? ' readonly' : '';
+  if (looksJson(v)) {
+    return `<textarea class="gcell json-cell" data-col="${key}" data-json="1"${pkAttr}${ro} spellcheck="false">${esc(v)}</textarea>`;
+  }
+  const val = v==null ? '' : esc(String(v));
+  if (isNumericType(col.type))
+    return `<input class="gcell" type="text" inputmode="decimal" data-col="${key}" data-num="1"${pkAttr} value="${val}"${ro}>`;
+  if (typeof v === 'string' && v.length > 60)
+    return `<textarea class="gcell" data-col="${key}"${pkAttr}${ro} spellcheck="false">${val}</textarea>`;
+  return `<input class="gcell" type="text" data-col="${key}"${pkAttr} value="${val}"${ro}>`;
+}
+function buildGenericRow(row, origIdx, cols, isNew) {
+  let cells = '';
+  cols.forEach(c => { cells += `<td>${buildGenericCell(c, isNew ? (c.pk?'':'') : row[c.name], isNew)}</td>`; });
+  cells += `<td class="td-act2"><div class="grow-acts">
+    <button class="btn xs save" data-gact="save">Save</button>
+    <button class="btn xs ${isNew?'':'dng'}" data-gact="${isNew?'cancel':'del'}">✕</button></div></td>`;
+  return `<tr class="db-row gen-row${isNew?' new-row':''}"${isNew?' data-new="1"':` data-orig="${origIdx}"`}>${cells}</tr>`;
+}
+function renderTable() {
+  const wrap = document.getElementById('tableWrap');
+  if (!tableInfo || !tableInfo.columns) { wrap.innerHTML = '<div style="padding:40px;color:var(--txt3);font-style:italic">Select a table.</div>'; return; }
+  const cols = tableInfo.columns;
+  const q = searchQ.toLowerCase();
+  const rows = tableInfo.rows.map((r,i)=>({r,i})).filter(({r})=>!q||JSON.stringify(r).toLowerCase().includes(q));
+  let head = '<tr>';
+  cols.forEach(c => head += `<th class="${c.pk?'th-pk':''}" title="${esc(c.type)}${c.pk?' · PRIMARY KEY':''}">${esc(c.name)}${c.pk?' 🔑':''}</th>`);
+  head += '<th class="td-act2">Row</th></tr>';
+  const body = rows.length
+    ? rows.map(({r,i})=>buildGenericRow(r,i,cols,false)).join('')
+    : `<tr><td colspan="${cols.length+1}" style="text-align:center;padding:40px;color:var(--txt3);font-style:italic">${searchQ?'No rows match your filter.':'No rows. Click "+ Add Row".'}</td></tr>`;
+  wrap.innerHTML = `<table class="db-table gen"><thead>${head}</thead><tbody id="gtbd">${body}</tbody></table>`;
+  wireGenericBody();
+}
+function wireGenericBody() {
+  const tbd = document.getElementById('gtbd');
+  if (!tbd) return;
+  tbd.addEventListener('input', e => {
+    const tr = e.target.closest('tr'); if (tr && !tr.dataset.new) tr.classList.add('dirty');
+    if (e.target.dataset.json) e.target.classList.remove('bad');
+  });
+  tbd.addEventListener('click', e => {
+    const btn = e.target.closest('[data-gact]'); if (!btn) return;
+    const tr = btn.closest('tr'); if (!tr) return;
+    const act = btn.dataset.gact;
+    if (act==='save')   saveGenericRow(tr);
+    if (act==='del')    confirmDeleteRow(tr);
+    if (act==='cancel') tr.remove();
+  });
+}
+function gatherRow(tr) {
+  const row = {}; let bad = null;
+  tr.querySelectorAll('.gcell').forEach(el => {
+    const col = el.dataset.col;
+    let val = el.value;
+    if (el.dataset.pk && val.trim() === '') return; // omit blank PK (autoincrement insert)
+    if (el.dataset.json) {
+      const t = val.trim();
+      if (t === '') { val = ''; }
+      else { try { JSON.parse(t); val = t; } catch(_) { bad = col; el.classList.add('bad'); } }
+    } else if (el.dataset.num) {
+      val = val.trim()==='' ? null : (isFinite(Number(val)) ? Number(val) : val);
+    }
+    row[col] = val;
+  });
+  return { row, bad };
+}
+function saveGenericRow(tr) {
+  const { row, bad } = gatherRow(tr);
+  if (bad) { showToast('Invalid JSON in column "'+bad+'"', 'err'); return; }
+  fetch(`/api/db/table/${encodeURIComponent(currentTable)}/upsert`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ row })
+  }).then(r=>r.json()).then(d=>{
+    if (d && d.ok) { showToast('Row saved'); reloadTablesAndCurrent(); }
+    else showToast('Save failed: '+((d&&d.error)||'unknown'), 'err');
+  }).catch(()=>showToast('Save failed','err'));
+}
+function confirmDeleteRow(tr) {
+  const cols = tableInfo.columns.filter(c=>c.pk);
+  const key = {};
+  tr.querySelectorAll('.gcell[data-pk]').forEach(el => key[el.dataset.col] = el.value);
+  // Fall back to all columns for a PK-less table
+  if (!cols.length) tr.querySelectorAll('.gcell').forEach(el => key[el.dataset.col] = el.value);
+  const label = Object.values(key)[0] || 'this row';
+  showConfirm(`Delete row "${esc(label)}" from ${esc(currentTable)}?`, 'Delete Row', () => {
+    fetch(`/api/db/table/${encodeURIComponent(currentTable)}/delete`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ key })
+    }).then(r=>r.json()).then(d=>{
+      if (d && d.ok) { showToast('Row deleted'); reloadTablesAndCurrent(); }
+      else showToast('Delete failed: '+((d&&d.error)||'unknown'), 'err');
+    }).catch(()=>showToast('Delete failed','err'));
+  });
+}
+function addTableRow() {
+  if (!tableInfo) return;
+  const tbd = document.getElementById('gtbd'); if (!tbd) return;
+  if (tbd.querySelector('td[colspan]')) tbd.innerHTML = '';
+  const html = buildGenericRow({}, -1, tableInfo.columns, true);
+  tbd.insertAdjacentHTML('afterbegin', html);
+  tbd.querySelector('tr')?.querySelector('.gcell:not([readonly])')?.focus();
+}
+function reloadTablesAndCurrent() {
+  loadTablesList().then(() => { renderChrome(); selectTable(currentTable); });
+}
+
+// ── MODALS / TOAST ────────────────────────────────────────────────────────────
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+function showConfirm(msg, title, cb) {
+  document.getElementById('confirmMsg').textContent = msg;
+  document.getElementById('confirmTitle').textContent = title || 'Confirm';
+  confirmCb = cb;
+  document.getElementById('confirmModal').classList.add('open');
+}
+document.getElementById('confirmOk').addEventListener('click', () => { if (confirmCb) confirmCb(); closeModal('confirmModal'); confirmCb=null; });
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target===m) m.classList.remove('open'); }));
+// Static control buttons (converted from inline onclick= handlers)
+document.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => switchMode(b.dataset.mode)));
+document.getElementById('confirmCancel').addEventListener('click', () => closeModal('confirmModal'));
+let toastTimer=null;
+function showToast(msg,type='ok'){ const el=document.getElementById('toast'); el.textContent=msg; el.className=`toast show ${type}`; clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),2600); }
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+(function init() {
+  fetch('/api/whoami').then(r => r.json()).then(d => {
+    if (!d || !d.isDM) { document.getElementById('dmGate').style.display=''; setStatus('DM only','err'); return; }
+    document.getElementById('modeBar').style.display='';
+    Promise.all([ loadEquipment(), loadTablesList() ]).then(() => {
+      setStatus('Ready', 'saved');
+      renderChrome();
+      renderEquipment();
+    });
+  }).catch(() => { document.getElementById('dmGate').style.display=''; setStatus('Server unreachable','err'); });
+})();
+</script>
+<script src="/yo-convert.js"></script>
+</body>
+</html>
