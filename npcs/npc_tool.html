@@ -3289,18 +3289,38 @@ function wireInitiative() {
   }});
 }
 
+// The most recent Initiative roll per creature, kept even when that creature is NOT yet in
+// the tracker. Rolling before being added used to be discarded silently, so a DM who added
+// players/NPCs after they had rolled saw "—" and had to make everyone reroll. Now the roll
+// is remembered and applied the moment the creature enters combat (see applyPendingInit).
+const pendingInitRolls = Object.create(null);
+
 // Set a combatant's initiative score (from an Initiative roll) and reorder the tracker.
 // DM updates the shared state directly; a player pushes their own via the per-combatant
-// endpoint. No-op if the creature isn't currently in combat.
+// endpoint. If the creature isn't in combat yet the score is REMEMBERED, not dropped.
 function setCombatantInitiative(npcId, score) {
   if (!npcId || typeof combatantIndex !== 'function') return;
+  pendingInitRolls[npcId] = score;   // always remember the latest roll for this creature
   const i = combatantIndex(npcId);
-  if (i < 0) return;
+  if (i < 0) return;                 // not in the order yet — applied when it's added
   combatState.combatants[i].init = score;
   sortCombat();
   renderInitiative();
   if (IS_DM) saveCombat();
   else if (typeof pushCombatantInit === 'function') pushCombatantInit(npcId, score);
+}
+
+// Apply a creature's most recent Initiative roll to a combatant entry that has no score yet.
+// Called when a creature is added to the tracker, so a roll made BEFORE the add still counts.
+// Returns the score applied, or null if there was nothing pending. Never overwrites a score
+// that is already set — an explicit DM edit or a later roll wins.
+function applyPendingInit(c) {
+  if (!c || !c.npcId) return null;
+  if (c.init !== null && c.init !== undefined) return null;
+  const pending = pendingInitRolls[c.npcId];
+  if (pending === null || pending === undefined) return null;
+  c.init = pending;
+  return pending;
 }
 
 // A player pushes just their own new initiative score to the server (dmOrOwner endpoint),
@@ -4584,19 +4604,25 @@ function openSheetCombatInfo() {
 
 function combatantIndex(npcId) { return combatState.combatants.findIndex(c => c.npcId === npcId); }
 
-// Add the open creature to combat (auto-rolls 1d20 + its init modifier). DM only.
+// Add the open creature to combat. Uses the Initiative it ALREADY rolled if there is one
+// (so adding a creature after it rolled doesn't throw that roll away and replace it with a
+// different number); otherwise auto-rolls 1d20 + its init modifier. DM only.
 function addToCombat() {
   if (!IS_DM || !currentNpcId) return;
   if (combatantIndex(currentNpcId) >= 0) return;   // already in
   const info = openSheetCombatInfo();
-  const roll = 1 + Math.floor(Math.random() * 20);
-  const init = roll + info.initMod;
-  combatState.combatants.push({
-    npcId: info.npcId, name: info.name, init, hp: info.hp, hpMax: info.hpMax, isPlayer: info.isPlayer,
+  const entry = {
+    npcId: info.npcId, name: info.name, init: null, hp: info.hp, hpMax: info.hpMax, isPlayer: info.isPlayer,
     conditions: activeConditions.slice(),
     attacks: (typeof collectAllAttacks === 'function') ? collectAllAttacks() : []
-  });
-  if (window.DiceRoll) DiceRoll.emit({ who: info.name, action: 'Initiative (enters combat)', total: init, detail: `d20[${roll}] ${DiceRoll.fmtMod(info.initMod)}`, extra: null });
+  };
+  const kept = applyPendingInit(entry);   // a roll made before the add wins over a fresh one
+  if (kept === null) {
+    const roll = 1 + Math.floor(Math.random() * 20);
+    entry.init = roll + info.initMod;
+    if (window.DiceRoll) DiceRoll.emit({ who: info.name, action: 'Initiative (enters combat)', total: entry.init, detail: `d20[${roll}] ${DiceRoll.fmtMod(info.initMod)}`, extra: null });
+  }
+  combatState.combatants.push(entry);
   sortCombat();
   renderInitiative();
   saveCombat();
@@ -4669,6 +4695,8 @@ function combatStep(dir) {
 // Auto-add every party player who isn't already in combat — WITHOUT rolling initiative.
 // Players enter with no score (init = null); each player rolls their own Initiative on
 // their sheet, which sets their score and reorders the tracker (see wireInitiative).
+// A player who ALREADY rolled before being added keeps that roll (applyPendingInit), so
+// starting combat after the table has rolled doesn't make everyone roll again.
 function autoIncludePlayers() {
   if (!IS_DM || typeof allSheets === 'undefined') return;
   (allSheets || []).filter(s => s.inParty).forEach(s => {
@@ -4677,7 +4705,9 @@ function autoIncludePlayers() {
     if (s.npcId === currentNpcId) { const info = openSheetCombatInfo(); hp = info.hp; hpMax = info.hpMax; }
     const attacks = (s.npcId === currentNpcId && typeof collectAllAttacks === 'function') ? collectAllAttacks() : [];
     const conditions = (s.npcId === currentNpcId) ? activeConditions.slice() : [];
-    combatState.combatants.push({ npcId: s.npcId, name: s.name || 'Player', init: null, hp, hpMax, isPlayer: true, conditions, attacks });
+    const entry = { npcId: s.npcId, name: s.name || 'Player', init: null, hp, hpMax, isPlayer: true, conditions, attacks };
+    applyPendingInit(entry);   // carry over a roll made before they were added
+    combatState.combatants.push(entry);
   });
 }
 
