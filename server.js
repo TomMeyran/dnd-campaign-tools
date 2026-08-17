@@ -1880,6 +1880,14 @@ function isDM(req) {
   // A browser that authenticated with the DM key (?dmkey=) is the DM anywhere,
   // including over the tunnel. (helpers defined in the PLAYER IDENTITY block)
   if (req._isDmCookie || hasDmCookie(req)) return true;
+
+  // A browser carrying a PLAYER identity is that player, never the DM — even on
+  // localhost. Without this, opening a player link on the DM's own machine still
+  // resolved to the DM (the localhost check below fires first), so the link could
+  // not be tested and a player sheet silently opened in DM view.
+  // The explicit DM key above still wins, so ?dmkey= gets the DM's role back.
+  if (req._playerPid || verifyPid(parseCookies(req).pid)) return false;
+
   // Otherwise only a direct localhost connection is the DM.
   // CF tunnel headers are injected by cloudflared before reaching Express.
   // cloudflared connects from 127.0.0.1, so the IP check must come AFTER these.
