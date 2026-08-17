@@ -29,6 +29,25 @@ html,body{cursor:url('/art/pointer.cur'), default}
 
 body { background: #1a0a00; font-family: 'Crimson Pro', serif; color: var(--ink); min-height: 100vh; }
 
+/* ── PLACEHOLDERS ──────────────────────────────────────────────────────────
+   Deliberately faint and italic so an empty field never reads as filled in.
+   The example VALUES are intentionally absurd ("Bucket Operator", 99) — a
+   plausible-looking placeholder like "Fighter" or "10" is easy to mistake for
+   real data on a glance, which is exactly the mistake this styling prevents. */
+input::placeholder, textarea::placeholder {
+  color: rgba(107, 56, 0, 0.34);   /* --ink3 at low alpha */
+  font-style: italic;
+  opacity: 1;                      /* Firefox dims placeholders by default */
+}
+input::-webkit-input-placeholder, textarea::-webkit-input-placeholder {
+  color: rgba(107, 56, 0, 0.34); font-style: italic;
+}
+/* On the dark monster-sheet panels the parchment palette is inverted, so the
+   faint ink colour would vanish — use a dim warm grey there instead. */
+.sb-input::placeholder, .ms-input::placeholder {
+  color: rgba(232, 217, 176, 0.30); font-style: italic;
+}
+
 /* ── HEADER ── */
 .site-header {
   background: #0e0500;
@@ -860,7 +879,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
           <div class="profile-name-row">
             <!-- Placeholder says "Character Name" for party members (they are PCs, not NPCs);
                  swapped by refreshNpcWording() whenever a sheet loads or In Party is toggled. -->
-            <input class="profile-name" type="text" id="profileName" placeholder="NPC Name" autocomplete="off">
+            <input class="profile-name" type="text" id="profileName" placeholder="Sir Not-Appearing" autocomplete="off">
             <select class="type-select" id="profileType">
               <option value="character">Character</option>
               <option value="monster">Monster</option>
@@ -882,7 +901,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
             </div>
             <span class="profile-loc-sep">›</span>
             <div class="profile-loc-field">
-              <input class="profile-loc-input" id="premisesInput" placeholder="Premises…" autocomplete="off">
+              <input class="profile-loc-input" id="premisesInput" placeholder="The Damp Cellar…" autocomplete="off">
               <div class="loc-autocomplete" id="premisesDropdown"></div>
             </div>
           </div>
@@ -924,13 +943,13 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
               <input type="hidden" class="cs-input" data-cs="classLevel">
               <datalist id="classNameList"></datalist>
             </div>
-            <div class="cs-field" style="position:relative"><label class="cs-label">Background</label><input class="cs-input" data-cs="background" id="backgroundInput" placeholder="Soldier" autocomplete="off"><div class="loc-autocomplete" id="backgroundDropdown"></div></div>
+            <div class="cs-field" style="position:relative"><label class="cs-label">Background</label><input class="cs-input" data-cs="background" id="backgroundInput" placeholder="Retired Mime" autocomplete="off"><div class="loc-autocomplete" id="backgroundDropdown"></div></div>
             <div class="cs-field"><label class="cs-label">Player Name</label><input class="cs-input" data-cs="playerName" placeholder=""></div>
           </div>
           <div class="cs-row">
-            <div class="cs-field" style="position:relative"><label class="cs-label">Race</label><input class="cs-input" data-cs="race" id="raceInput" placeholder="Human" autocomplete="off"><div class="loc-autocomplete" id="raceDropdown"></div><button type="button" id="raceChoicesBtn" class="race-choices-btn" style="display:none">⚙ Choices</button><div id="raceChoicesPopover" class="race-choices-popover"></div></div>
-            <div class="cs-field"><label class="cs-label">Alignment</label><input class="cs-input" data-cs="alignment" placeholder="Lawful Good"></div>
-            <div class="cs-field"><label class="cs-label">Experience Points</label><input class="cs-input" type="number" data-cs="xp" placeholder="0"></div>
+            <div class="cs-field" style="position:relative"><label class="cs-label">Race</label><input class="cs-input" data-cs="race" id="raceInput" placeholder="Cabbage-Person" autocomplete="off"><div class="loc-autocomplete" id="raceDropdown"></div><button type="button" id="raceChoicesBtn" class="race-choices-btn" style="display:none">⚙ Choices</button><div id="raceChoicesPopover" class="race-choices-popover"></div></div>
+            <div class="cs-field"><label class="cs-label">Alignment</label><input class="cs-input" data-cs="alignment" placeholder="Aggressively Neutral"></div>
+            <div class="cs-field"><label class="cs-label">Experience Points</label><input class="cs-input" type="number" data-cs="xp" placeholder="99"></div>
           </div>
         </div>
       </div>
@@ -954,15 +973,15 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
             <div class="cs-row">
               <div class="cs-field wide"><label class="cs-label">Inspiration Dice</label>
                 <div style="display:flex;gap:0.45rem;align-items:center;padding-top:3px;flex-wrap:wrap">
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD4"  min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d4</span></span>
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD6"  min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d6</span></span>
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD8"  min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d8</span></span>
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD10" min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d10</span></span>
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD12" min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d12</span></span>
-                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD20" min="0" placeholder="0" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d20</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD4"  min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d4</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD6"  min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d6</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD8"  min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d8</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD10" min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d10</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD12" min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d12</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:3px"><input type="number" class="cs-input" data-cs="inspD20" min="0" placeholder="99" style="width:45px;padding:2px 4px;text-align:center"><span style="font-size:0.8rem;color:var(--ink3)">d20</span></span>
                 </div>
               </div>
-              <div class="cs-field"><label class="cs-label">Proficiency Bonus</label><input class="cs-input" type="text" data-cs="profBonus" placeholder="+2" style="width:70px"></div>
+              <div class="cs-field"><label class="cs-label">Proficiency Bonus</label><input class="cs-input" type="text" data-cs="profBonus" placeholder="+99" style="width:70px"></div>
             </div>
             <div class="sheet-card-header" style="margin:0.5rem -1rem;padding:0.4rem 1rem">Saving Throws</div>
             <div style="display:flex;gap:0;align-items:flex-start">
@@ -988,20 +1007,20 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
         <div class="sheet-card-header">Combat</div>
         <div class="sheet-card-body">
           <div class="cs-row">
-            <div class="cs-field"><label class="cs-label">Armor Class</label><input class="cs-input" type="number" data-cs="ac" placeholder="10" style="width:70px"></div>
+            <div class="cs-field"><label class="cs-label">Armor Class</label><input class="cs-input" type="number" data-cs="ac" placeholder="99" style="width:70px"></div>
             <div class="cs-field"><label class="cs-label">Initiative</label>
               <div class="init-wrap">
                 <button type="button" class="init-step" data-init-dir="-1" title="Decrease">▼</button>
-                <input class="cs-input init-val" type="text" data-cs="initiative" placeholder="+0" readonly title="Click to roll initiative">
+                <input class="cs-input init-val" type="text" data-cs="initiative" placeholder="+99" readonly title="Click to roll initiative">
                 <button type="button" class="init-step" data-init-dir="1" title="Increase">▲</button>
               </div>
             </div>
-            <div class="cs-field"><label class="cs-label">Speed</label><input class="cs-input" type="text" data-cs="speed" placeholder="30 ft."></div>
+            <div class="cs-field"><label class="cs-label">Speed</label><input class="cs-input" type="text" data-cs="speed" placeholder="99 ft."></div>
           </div>
           <div class="combat-grid" style="margin-top:0.5rem">
-            <div class="hp-box"><div class="hp-label">HP Maximum</div><input class="hp-input cs-input" type="number" data-cs="hpMax" placeholder="10"></div>
-            <div class="hp-box"><div class="hp-label">Current HP</div><input class="hp-input cs-input" type="number" data-cs="hpCurrent" placeholder="10"><span id="hpStatusBadge" class="hp-status-badge" style="display:none"></span></div>
-            <div class="hp-box"><div class="hp-label">Temporary HP</div><input class="hp-input cs-input" type="number" data-cs="hpTemp" placeholder="0"></div>
+            <div class="hp-box"><div class="hp-label">HP Maximum</div><input class="hp-input cs-input" type="number" data-cs="hpMax" placeholder="99"></div>
+            <div class="hp-box"><div class="hp-label">Current HP</div><input class="hp-input cs-input" type="number" data-cs="hpCurrent" placeholder="99"><span id="hpStatusBadge" class="hp-status-badge" style="display:none"></span></div>
+            <div class="hp-box"><div class="hp-label">Temporary HP</div><input class="hp-input cs-input" type="number" data-cs="hpTemp" placeholder="99"></div>
           </div>
           <div id="itemEffectSummary" class="item-fx-summary" style="display:none"></div>
           <div class="conditions-block" id="conditionsBlock">
@@ -1022,10 +1041,10 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
             </div>
           </div>
           <div class="cs-row" style="margin-top:0.75rem">
-            <div class="cs-field"><label class="cs-label">Total Hit Dice</label><input class="cs-input" type="text" data-cs="hitDiceTotal" placeholder="5d4" style="width:70px"></div>
+            <div class="cs-field"><label class="cs-label">Total Hit Dice</label><input class="cs-input" type="text" data-cs="hitDiceTotal" placeholder="99d99" style="width:70px"></div>
             <div class="cs-field"><label class="cs-label">Hit Dice Remaining</label>
               <div style="display:flex;gap:6px;align-items:center">
-                <input class="cs-input" type="text" data-cs="hitDice" placeholder="5" style="width:44px">
+                <input class="cs-input" type="text" data-cs="hitDice" placeholder="99" style="width:44px">
                 <button type="button" class="dr-use-btn" id="useHitDieBtn" title="Spend one Hit Die (1d4 + CON) to heal">Use ▸ 1d4</button>
               </div>
             </div>
@@ -1064,7 +1083,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
       <div class="sheet-card">
         <div class="sheet-card-header">Proficiencies &amp; Languages</div>
         <div class="sheet-card-body">
-          <div class="cs-field full"><label class="cs-label">Other Proficiencies &amp; Languages</label><textarea class="cs-input" data-cs="profLang" placeholder="Languages, armor, weapon, tool proficiencies…" rows="8"></textarea></div>
+          <div class="cs-field full"><label class="cs-label">Other Proficiencies &amp; Languages</label><textarea class="cs-input" data-cs="profLang" placeholder="Whistling, competitive sitting, spoon…" rows="8"></textarea></div>
         </div>
       </div>
 
@@ -1089,11 +1108,11 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
           <div class="eq-pane" id="eqpane-coin">
             <div class="eq-coin-wrap">
               <div class="eq-coin-grid">
-                <div class="eq-coin-box"><div class="eq-coin-label">PP</div><input class="cs-input" type="number" data-cs="pp" placeholder="0" min="0"></div>
-                <div class="eq-coin-box"><div class="eq-coin-label">GP</div><input class="cs-input" type="number" data-cs="gp" placeholder="0" min="0"></div>
-                <div class="eq-coin-box"><div class="eq-coin-label">EP</div><input class="cs-input" type="number" data-cs="ep" placeholder="0" min="0"></div>
-                <div class="eq-coin-box"><div class="eq-coin-label">SP</div><input class="cs-input" type="number" data-cs="sp" placeholder="0" min="0"></div>
-                <div class="eq-coin-box"><div class="eq-coin-label">CP</div><input class="cs-input" type="number" data-cs="cp" placeholder="0" min="0"></div>
+                <div class="eq-coin-box"><div class="eq-coin-label">PP</div><input class="cs-input" type="number" data-cs="pp" placeholder="99" min="0"></div>
+                <div class="eq-coin-box"><div class="eq-coin-label">GP</div><input class="cs-input" type="number" data-cs="gp" placeholder="99" min="0"></div>
+                <div class="eq-coin-box"><div class="eq-coin-label">EP</div><input class="cs-input" type="number" data-cs="ep" placeholder="99" min="0"></div>
+                <div class="eq-coin-box"><div class="eq-coin-label">SP</div><input class="cs-input" type="number" data-cs="sp" placeholder="99" min="0"></div>
+                <div class="eq-coin-box"><div class="eq-coin-label">CP</div><input class="cs-input" type="number" data-cs="cp" placeholder="99" min="0"></div>
               </div>
               <div style="margin-top:1rem;max-width:360px">
                 <table class="eq-table"><thead><tr>
@@ -1147,7 +1166,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
               <div class="loc-autocomplete" id="featDropdown"></div>
               <div id="featChoicesPopover" class="race-choices-popover"></div>
             </div>
-            <div class="cs-field full"><textarea class="cs-input" data-cs="featuresTraits" rows="8" placeholder="Class features, racial traits, feats…"></textarea></div>
+            <div class="cs-field full"><textarea class="cs-input" data-cs="featuresTraits" rows="8" placeholder="Uncanny Napping, Aggressive Shrugging…"></textarea></div>
           </div>
         </div>
         <div class="sheet-card">
@@ -1176,10 +1195,10 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
         <div class="sheet-card-header">Spellcasting (optional)</div>
         <div class="sheet-card-body">
           <div class="cs-row">
-            <div class="cs-field"><label class="cs-label">Spellcasting Class</label><input class="cs-input" data-cs="spellClass" placeholder="Wizard"></div>
-            <div class="cs-field"><label class="cs-label">Spellcasting Ability</label><input class="cs-input" data-cs="spellAbility" placeholder="INT"></div>
-            <div class="cs-field"><label class="cs-label">Spell Save DC</label><input class="cs-input" type="number" data-cs="spellSaveDC" placeholder="13"></div>
-            <div class="cs-field"><label class="cs-label">Spell Attack Bonus</label><input class="cs-input" type="text" data-cs="spellAttack" placeholder="+5"></div>
+            <div class="cs-field"><label class="cs-label">Spellcasting Class</label><input class="cs-input" data-cs="spellClass" placeholder="Bucket Operator"></div>
+            <div class="cs-field"><label class="cs-label">Spellcasting Ability</label><input class="cs-input" data-cs="spellAbility" placeholder="VIB"></div>
+            <div class="cs-field"><label class="cs-label">Spell Save DC</label><input class="cs-input" type="number" data-cs="spellSaveDC" placeholder="99"></div>
+            <div class="cs-field"><label class="cs-label">Spell Attack Bonus</label><input class="cs-input" type="text" data-cs="spellAttack" placeholder="+99"></div>
           </div>
           <!-- Per-class DC/attack, shown only for multiclass casters with different abilities. -->
           <div class="per-class-dc" id="perClassDC" style="display:none"></div>
@@ -1192,7 +1211,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
           <div class="cs-label" style="margin-bottom:0.5rem">Spell Slots (total / used)</div>
           <div class="spell-slots-grid" id="spellSlotsGrid"></div>
           <div class="cs-row" style="margin-top:0.75rem">
-            <div class="cs-field full"><label class="cs-label">Cantrips</label><div class="spell-chips" id="spellChipsCantrip"></div><textarea class="cs-input" data-cs="spellsCantrip" rows="2" placeholder="Fire Bolt, Mage Hand…"></textarea></div>
+            <div class="cs-field full"><label class="cs-label">Cantrips</label><div class="spell-chips" id="spellChipsCantrip"></div><textarea class="cs-input" data-cs="spellsCantrip" rows="2" placeholder="Summon Mild Breeze, Conjure Sock…"></textarea></div>
           </div>
           <div id="spellLevelsList"></div>
         </div>
@@ -1203,7 +1222,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
     <div class="tab-pane" id="tab-monster">
       <div class="stat-block">
         <div class="stat-block-name">
-          <input type="text" data-ms="name" placeholder="Monster Name" style="font-size:1.4rem;font-weight:700;font-family:'Cinzel',serif;">
+          <input type="text" data-ms="name" placeholder="The Unnameable Beige" style="font-size:1.4rem;font-weight:700;font-family:'Cinzel',serif;">
         </div>
         <div class="stat-block-sub">
           <div class="sb-row">
@@ -1214,18 +1233,18 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
                 <option>Large</option><option>Huge</option><option>Gargantuan</option>
               </select>
             </div>
-            <div class="sb-field"><label class="sb-label">Type</label><input class="sb-input" data-ms="type" placeholder="humanoid (human)"></div>
-            <div class="sb-field"><label class="sb-label">Alignment</label><input class="sb-input" data-ms="alignment" placeholder="neutral evil"></div>
+            <div class="sb-field"><label class="sb-label">Type</label><input class="sb-input" data-ms="type" placeholder="legume (sentient)"></div>
+            <div class="sb-field"><label class="sb-label">Alignment</label><input class="sb-input" data-ms="alignment" placeholder="mildly inconvenient"></div>
           </div>
         </div>
 
         <div class="stat-block-section">
           <div class="sb-row">
-            <div class="sb-field"><label class="sb-label">Armor Class</label><input class="sb-input" type="text" data-ms="ac" placeholder="15 (chain mail)"></div>
-            <div class="sb-field"><label class="sb-label">Hit Points</label><input class="sb-input" type="text" data-ms="hp" placeholder="45 (6d8 + 18)"></div>
+            <div class="sb-field"><label class="sb-label">Armor Class</label><input class="sb-input" type="text" data-ms="ac" placeholder="99 (tinfoil)"></div>
+            <div class="sb-field"><label class="sb-label">Hit Points</label><input class="sb-input" type="text" data-ms="hp" placeholder="99 (99d99 + 99)"></div>
           </div>
           <div class="sb-row">
-            <div class="sb-field"><label class="sb-label">Walk Speed</label><input class="sb-input" type="text" data-ms="speed" placeholder="30 ft."></div>
+            <div class="sb-field"><label class="sb-label">Walk Speed</label><input class="sb-input" type="text" data-ms="speed" placeholder="99 ft."></div>
             <div class="sb-field"><label class="sb-label">Swim</label><input class="sb-input" type="text" data-ms="speedSwim" placeholder="—"></div>
             <div class="sb-field"><label class="sb-label">Fly</label><input class="sb-input" type="text" data-ms="speedFly" placeholder="—"></div>
             <div class="sb-field"><label class="sb-label">Climb</label><input class="sb-input" type="text" data-ms="speedClimb" placeholder="—"></div>
@@ -1241,24 +1260,24 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
         <div class="stat-block-divider">Attributes</div>
         <div class="stat-block-section">
           <div class="sb-row">
-            <div class="sb-field wide"><label class="sb-label">Saving Throws</label><input class="sb-input" data-ms="savingThrows" placeholder="Str +5, Con +3"></div>
-            <div class="sb-field wide"><label class="sb-label">Skills</label><input class="sb-input" data-ms="skills" placeholder="Perception +4, Stealth +6"></div>
+            <div class="sb-field wide"><label class="sb-label">Saving Throws</label><input class="sb-input" data-ms="savingThrows" placeholder="Vib +99, Zap +99"></div>
+            <div class="sb-field wide"><label class="sb-label">Skills</label><input class="sb-input" data-ms="skills" placeholder="Interpretive Dance +99"></div>
           </div>
           <div class="sb-row">
-            <div class="sb-field wide"><label class="sb-label">Damage Vulnerabilities</label><input class="sb-input" data-ms="dmgVuln" placeholder="fire"></div>
-            <div class="sb-field wide"><label class="sb-label">Damage Resistances</label><input class="sb-input" data-ms="dmgRes" placeholder="cold, lightning"></div>
+            <div class="sb-field wide"><label class="sb-label">Damage Vulnerabilities</label><input class="sb-input" data-ms="dmgVuln" placeholder="mild disappointment"></div>
+            <div class="sb-field wide"><label class="sb-label">Damage Resistances</label><input class="sb-input" data-ms="dmgRes" placeholder="awkward silence, static"></div>
           </div>
           <div class="sb-row">
-            <div class="sb-field wide"><label class="sb-label">Damage Immunities</label><input class="sb-input" data-ms="dmgImm" placeholder="poison, psychic"></div>
-            <div class="sb-field wide"><label class="sb-label">Condition Immunities</label><input class="sb-input" data-ms="condImm" placeholder="charmed, frightened"></div>
+            <div class="sb-field wide"><label class="sb-label">Damage Immunities</label><input class="sb-input" data-ms="dmgImm" placeholder="bad puns, jazz"></div>
+            <div class="sb-field wide"><label class="sb-label">Condition Immunities</label><input class="sb-input" data-ms="condImm" placeholder="flattered, bemused"></div>
           </div>
           <div class="sb-row">
-            <div class="sb-field wide"><label class="sb-label">Senses</label><input class="sb-input" data-ms="senses" placeholder="darkvision 60 ft., passive Perception 14"></div>
-            <div class="sb-field wide"><label class="sb-label">Languages</label><input class="sb-input" data-ms="languages" placeholder="Common, Elvish"></div>
+            <div class="sb-field wide"><label class="sb-label">Senses</label><input class="sb-input" data-ms="senses" placeholder="smell-o-vision 99 ft., passive Suspicion 99"></div>
+            <div class="sb-field wide"><label class="sb-label">Languages</label><input class="sb-input" data-ms="languages" placeholder="Gibberish, Interpretive Mime"></div>
           </div>
           <div class="sb-row">
-            <div class="sb-field"><label class="sb-label">Challenge Rating</label><input class="sb-input" type="text" data-ms="cr" placeholder="5"></div>
-            <div class="sb-field"><label class="sb-label">XP</label><input class="sb-input" type="number" data-ms="xp" placeholder="1800"></div>
+            <div class="sb-field"><label class="sb-label">Challenge Rating</label><input class="sb-input" type="text" data-ms="cr" placeholder="99"></div>
+            <div class="sb-field"><label class="sb-label">XP</label><input class="sb-input" type="number" data-ms="xp" placeholder="99"></div>
           </div>
         </div>
 
@@ -1284,7 +1303,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
         <div class="stat-block-section">
           <div class="sb-field" style="margin-bottom:0.6rem">
             <label class="sb-label">Legendary Action Description</label>
-            <textarea class="sb-input" data-ms="legendaryDesc" rows="2" placeholder="The creature can take 3 legendary actions…"></textarea>
+            <textarea class="sb-input" data-ms="legendaryDesc" rows="2" placeholder="The creature can take 99 legendary naps…"></textarea>
           </div>
           <div class="repeating-list" id="msLegendaryList"></div>
           <button class="add-repeating-btn" data-rlist="msLegendaryList" data-rkey="legendary">+ Add Legendary Action</button>
@@ -1293,7 +1312,7 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
         <div class="stat-block-divider">Lair Actions (optional)</div>
         <div class="stat-block-section">
           <div class="sb-field">
-            <textarea class="sb-input" data-ms="lairActions" rows="4" placeholder="On initiative count 20 (losing all ties)…"></textarea>
+            <textarea class="sb-input" data-ms="lairActions" rows="4" placeholder="On initiative count 99 (losing all dignity)…"></textarea>
           </div>
         </div>
       </div><!-- /stat-block -->
@@ -1488,7 +1507,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const locDisplay = document.getElementById('locationDisplay');
         if (locDisplay) locDisplay.textContent = canonical;
         const premEl = document.getElementById('premisesInput');
-        if (premEl) premEl.placeholder = `${canonical} NPCs`;
+        if (premEl) premEl.placeholder = `${canonical} — The Damp Cellar…`;
         const entry = allSheets.find(s => s.npcId === existing.npcId);
         if (entry) { entry.location = canonical; refreshSidebar(); }
         await saveSheet(true); // persist immediately so future renames can broadcast to the correct town
@@ -2048,7 +2067,7 @@ function applySheetToUI(sheet, opts) {
   const locDisplay = document.getElementById('locationDisplay');
   const premEl     = document.getElementById('premisesInput');
   if (locDisplay) locDisplay.textContent = sheet.location || '—';
-  if (premEl) { premEl.value = sheet.premises || ''; premEl.placeholder = sheet.location ? `${sheet.location} NPCs` : 'Premises…'; }
+  if (premEl) { premEl.value = sheet.premises || ''; premEl.placeholder = sheet.location ? `${sheet.location} — The Damp Cellar…` : 'The Damp Cellar…'; }
   // Party membership (DM-only control — it decides player visibility)
   const partyWrap = document.getElementById('partyToggleWrap');
   const inPartyEl = document.getElementById('inPartyToggle');
@@ -2752,7 +2771,7 @@ function appendClassRow(ed, name, level, editable) {
   const known = !name || !!CLASS_DATA[name];
   const disp = name ? name.charAt(0).toUpperCase() + name.slice(1) : '';
   row.innerHTML =
-    `<input class="cls-name${known ? '' : ' cls-unknown'}" list="classNameList" placeholder="Class" value="${escHtml(disp)}"${editable ? '' : ' readonly'}>` +
+    `<input class="cls-name${known ? '' : ' cls-unknown'}" list="classNameList" placeholder="Bucket Operator" value="${escHtml(disp)}"${editable ? '' : ' readonly'}>` +
     `<span class="cls-lvl-wrap">` +
     `<button type="button" class="cls-step" data-dir="down" title="−1"${editable ? '' : ' disabled'}>▾</button>` +
     `<input class="cls-lvl" type="number" min="1" max="20" value="${level || 1}"${editable ? '' : ' readonly'}>` +
@@ -2770,7 +2789,7 @@ function addClassRow(name, level) {
   const row = document.createElement('div');
   row.className = 'cls-row';
   row.innerHTML =
-    `<input class="cls-name" list="classNameList" placeholder="Class" value="${escHtml(name || '')}">` +
+    `<input class="cls-name" list="classNameList" placeholder="Bucket Operator" value="${escHtml(name || '')}">` +
     `<span class="cls-lvl-wrap">` +
     `<button type="button" class="cls-step" data-dir="down" title="−1">▾</button>` +
     `<input class="cls-lvl" type="number" min="1" max="20" value="${level || 1}">` +
@@ -3893,9 +3912,9 @@ function addAttackRow(name, bonus, damage) {
   const tbody = document.getElementById('attacksBody');
   const tr = document.createElement('tr');
   tr.innerHTML = `
-    <td><input class="atk-name" value="${escHtml(name)}" placeholder="Longsword"></td>
-    <td><div class="atk-cell"><input class="atk-bonus" value="${escHtml(bonus)}" placeholder="+5" style="width:52px"><button type="button" class="dr-use-btn atk-atk-btn" title="Roll to hit">Roll</button></div></td>
-    <td><div class="atk-cell"><input class="atk-dmg" value="${escHtml(damage)}" placeholder="1d8+3 slashing"><button type="button" class="dr-use-btn atk-dmg-btn" title="Roll damage">Roll</button></div></td>
+    <td><input class="atk-name" value="${escHtml(name)}" placeholder="Novelty Spork"></td>
+    <td><div class="atk-cell"><input class="atk-bonus" value="${escHtml(bonus)}" placeholder="+99" style="width:52px"><button type="button" class="dr-use-btn atk-atk-btn" title="Roll to hit">Roll</button></div></td>
+    <td><div class="atk-cell"><input class="atk-dmg" value="${escHtml(damage)}" placeholder="99d99+99 embarrassment"><button type="button" class="dr-use-btn atk-dmg-btn" title="Roll damage">Roll</button></div></td>
     <td><button type="button" class="attack-remove" title="Remove">✕</button></td>`;
   tr.querySelectorAll('input').forEach(el => el.addEventListener('input', () => debouncedSave()));
   tr.querySelector('.attack-remove').onclick = () => { tr.remove(); debouncedSave(); };
@@ -5005,7 +5024,7 @@ function renderGroupRow(list, c, idx) {
 
   if (IS_DM) {
     const dmg = document.createElement('input');
-    dmg.className = 'init-group-dmg'; dmg.type = 'number'; dmg.placeholder = 'dmg';
+    dmg.className = 'init-group-dmg'; dmg.type = 'number'; dmg.placeholder = '99';
     dmg.title = 'Damage to the pack (negative heals). Lands on the first living member and overflows.';
     dmg.addEventListener('click', e => e.stopPropagation());
     dmg.addEventListener('keydown', e => {
@@ -5311,7 +5330,7 @@ function addMonsterSection() {
 function refreshNpcWording() {
   const isPC = !!(currentSheet && currentSheet.inParty);
   const nameEl = document.getElementById('profileName');
-  if (nameEl) nameEl.placeholder = isPC ? 'Character Name' : 'NPC Name';
+  if (nameEl) nameEl.placeholder = isPC ? 'Reginald Placeholder' : 'Sir Not-Appearing';
   const combatWrap = document.getElementById('inCombatToggleWrap');
   if (combatWrap) combatWrap.title = 'Add this ' + (isPC ? 'character' : 'creature') + ' to the initiative tracker';
 }
@@ -5493,7 +5512,7 @@ function renderRepeatingList(key) {
     const div = document.createElement('div');
     div.className = 'repeating-item';
     div.innerHTML = `
-      <input class="repeating-item-name" type="text" value="${escHtml(item.name || '')}" placeholder="Name">
+      <input class="repeating-item-name" type="text" value="${escHtml(item.name || '')}" placeholder="Reginald Placeholder">
       <textarea class="repeating-item-desc">${escHtml(item.desc || '')}</textarea>
       <button type="button" class="repeating-remove" title="Remove">✕</button>`;
     div.querySelector('.repeating-item-name').addEventListener('input', e => { msRepeating[key][idx].name = e.target.value; debouncedSave(); });
@@ -5525,12 +5544,12 @@ function renderActionsList(listEl) {
     div.className = 'repeating-item ms-action-item';
     div.innerHTML = `
       <div class="ms-action-head">
-        <input class="repeating-item-name ma-name" type="text" value="${escHtml(item.name || '')}" placeholder="Action name">
-        <span class="ma-field"><label>Hit</label><input class="ma-bonus" type="text" value="${escHtml(bonusVal)}" placeholder="+5"><button type="button" class="dr-use-btn ma-atk-btn" title="Roll to hit">Roll</button></span>
-        <span class="ma-field"><label>Dmg</label><input class="ma-dmg" type="text" value="${escHtml(dmgVal)}" placeholder="2d6+3 slashing"><button type="button" class="dr-use-btn ma-dmg-btn" title="Roll damage">Roll</button></span>
+        <input class="repeating-item-name ma-name" type="text" value="${escHtml(item.name || '')}" placeholder="Flail Wildly">
+        <span class="ma-field"><label>Hit</label><input class="ma-bonus" type="text" value="${escHtml(bonusVal)}" placeholder="+99"><button type="button" class="dr-use-btn ma-atk-btn" title="Roll to hit">Roll</button></span>
+        <span class="ma-field"><label>Dmg</label><input class="ma-dmg" type="text" value="${escHtml(dmgVal)}" placeholder="99d99+99 embarrassment"><button type="button" class="dr-use-btn ma-dmg-btn" title="Roll damage">Roll</button></span>
         <button type="button" class="repeating-remove" title="Remove">✕</button>
       </div>
-      <textarea class="repeating-item-desc" placeholder="Description…">${escHtml(item.desc || '')}</textarea>`;
+      <textarea class="repeating-item-desc" placeholder="It is unremarkable in every way…">${escHtml(item.desc || '')}</textarea>`;
     const nameEl = div.querySelector('.ma-name');
     const bonusEl = div.querySelector('.ma-bonus');
     const dmgEl = div.querySelector('.ma-dmg');
@@ -6925,7 +6944,7 @@ function setupMoveNpcBtn() {
     currentSheet.premises = '';
     display.textContent = name || '—';
     document.getElementById('premisesInput').value = '';
-    document.getElementById('premisesInput').placeholder = name ? `${name} NPCs` : 'Premises…';
+    document.getElementById('premisesInput').placeholder = name ? `${name} — The Damp Cellar…` : 'The Damp Cellar…';
     const entry = allSheets.find(s => s.npcId === currentNpcId);
     if (entry) { entry.location = name; entry.premises = ''; refreshSidebar(); }
     closeSearch();
@@ -7209,11 +7228,11 @@ function buildSelect(cls, cur, opts) {
 }
 function buildRowStart(it) {
   return `<td><input type="checkbox" class="eq-wear-cb"${it.worn?' checked':''}></td>
-    <td><input type="text" class="eq-f-name" value="${escHtml(it.name||'')}" placeholder="Name"></td>`;
+    <td><input type="text" class="eq-f-name" value="${escHtml(it.name||'')}" placeholder="Reginald Placeholder"></td>`;
 }
 function buildAmtWeight(it) {
   return `<td><input type="number" class="eq-f-amount" value="${it.amount??1}" min="1" style="width:52px"></td>
-    <td><input type="number" class="eq-f-weight" value="${it.weight??''}" placeholder="0" min="0" style="width:50px"></td>`;
+    <td><input type="number" class="eq-f-weight" value="${it.weight??''}" placeholder="99" min="0" style="width:50px"></td>`;
 }
 // An item is magical only when its TYPE is magical. The Creation tool stamps
 // effect.type === 'magical' on any item it makes magical (and legacy weapons use
@@ -7330,10 +7349,10 @@ function buildWeaponRow(it) {
     ${buildAmtWeight(it)}
     <td><span class="eq-tohit" title="${hitAb ? 'Auto: ' + hitAb + ' mod' + (isProficientWithWeapon(it) ? ' + proficiency' : '') : ''}">${escHtml(hit)}</span></td>
     <td>${buildSelect('eq-f-crit', String(weaponCritRange(it)), [['20','20'],['19','19–20'],['18','18–20']])}</td>
-    <td><input type="text" class="eq-f-damage" value="${escHtml(it.damage||'')}" placeholder="1d8" style="width:60px"></td>
-    <td><input type="text" class="eq-f-damagetype" value="${escHtml(it.damageType||'')}" placeholder="slashing"></td>
+    <td><input type="text" class="eq-f-damage" value="${escHtml(it.damage||'')}" placeholder="99d99" style="width:60px"></td>
+    <td><input type="text" class="eq-f-damagetype" value="${escHtml(it.damageType||'')}" placeholder="embarrassment"></td>
     <td>${buildSelect('eq-f-type', it.type||'', [['','—'],['simple','Simple'],['martial','Martial'],['exotic','Exotic'],['magical','Magical']])}</td>
-    <td><input type="text" class="eq-f-properties" value="${escHtml(it.properties||'')}" placeholder="finesse, light…"></td>
+    <td><input type="text" class="eq-f-properties" value="${escHtml(it.properties||'')}" placeholder="squeaky, faintly damp…"></td>
     ${buildRowEnd(it)}
   </tr>`;
 }
@@ -7790,7 +7809,7 @@ function renderCustomCoins() {
   if (!tbody) return;
   tbody.innerHTML = equipData.customCoins.map((c, idx) =>
     `<tr data-ccidx="${idx}">
-      <td><input type="text" class="eq-ccoin-name" value="${escHtml(c.name||'')}" placeholder="Coin name"></td>
+      <td><input type="text" class="eq-ccoin-name" value="${escHtml(c.name||'')}" placeholder="Bottlecaps"></td>
       <td><input type="number" class="eq-ccoin-amount" value="${c.amount??0}" min="0" style="width:90px"></td>
       <td><button class="eq-del-btn" title="Remove">✕</button></td>
     </tr>`
@@ -7948,7 +7967,7 @@ function escHtml(s) {
       <option value="custom">Custom (House, Ship…)</option>
     </select>
     <label class="eq-add-tab-lbl">Name</label>
-    <input id="eqNewTabName" type="text" placeholder="e.g. Backpack">
+    <input id="eqNewTabName" type="text" placeholder="e.g. Sack of Doorknobs">
     <div class="eq-modal-btns">
       <button class="eq-modal-btn eq-modal-btn-cancel" id="eqAddTabCancel">Cancel</button>
       <button class="eq-modal-btn eq-modal-btn-ok" id="eqAddTabOk">Add</button>
