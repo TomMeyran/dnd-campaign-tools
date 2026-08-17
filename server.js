@@ -27,15 +27,18 @@ if (!fs.existsSync(LOCATIONS_IMG_DIR)) fs.mkdirSync(LOCATIONS_IMG_DIR, { recursi
 const app    = express();
 
 let db;
+let _SQL = null;   // the initialised sql.js module, kept so reloadFromDisk() can rebuild `db`
 
-//  DATABASE 
+//  DATABASE
 async function openDb() {
   const SQL = await initSqlJs({
     locateFile: f => path.join(__dirname, 'node_modules', 'sql.js', 'dist', f)
   });
+  _SQL = SQL;
   db = fs.existsSync(DB_FILE)
     ? new SQL.Database(fs.readFileSync(DB_FILE))
     : new SQL.Database();
+  rememberMtime();   // baseline for external-edit detection
 
   db.run(`CREATE TABLE IF NOT EXISTS town_state (
     town       TEXT PRIMARY KEY,
@@ -1434,18 +1437,93 @@ const CLASSES = [
 
 function seedClasses(force) { seedCatalog('classes', ['name', 'source'], CLASSES, force); }
 
+// ─── DB PERSISTENCE ──────────────────────────────────────────────────────────
+// sql.js is SQLite compiled to WebAssembly: the whole database lives in memory and
+// is written back by exporting it over the file. There is no file locking and no
+// incremental write, which has one important consequence:
+//
+//   A program that edits map_data.db directly while this server is running will
+//   have its changes silently destroyed by the next flush, because the flush
+//   exports our in-memory copy over the whole file.
+//
+// So we track the mtime of every write we make. If the file's mtime no longer
+// matches what we last wrote, something else edited it. Rather than blindly
+// overwriting (destroying the external edit) or blindly reloading (destroying
+// whatever the server just changed), we RE-APPLY: the external file becomes the
+// new base, then the statements the server ran since its last successful flush
+// are replayed on top. Both edits survive unless they touched the same row, in
+// which case the server's — the later one — wins.
 let _flushTimer = null;
+let _lastWrittenMtime = 0;
+
+function rememberMtime() {
+  try { _lastWrittenMtime = fs.statSync(DB_FILE).mtimeMs; } catch (_) { _lastWrittenMtime = 0; }
+}
+
+// Did someone else write the file since our last flush?
+function fileChangedExternally() {
+  if (!_lastWrittenMtime) return false;          // nothing written yet this run
+  try { return fs.statSync(DB_FILE).mtimeMs > _lastWrittenMtime + 1; }
+  catch (_) { return false; }                    // missing file → let the write recreate it
+}
+
+// Statements run since the last successful flush, so they can be replayed onto a
+// file that changed underneath us. Cleared on every successful write.
+let _journal = [];
+
+// Every write goes through here instead of db.run() directly, so it can be
+// replayed if an external edit forces a reload. Reads still use db.exec/db.run.
+function dbWrite(sql, params) {
+  db.run(sql, params);
+  _journal.push([sql, params]);
+}
+
+// Adopt the external file as the new base, then replay our pending statements on
+// top so nothing the server just did is lost.
+function reloadAndReplay(reason) {
+  try {
+    if (!_SQL || !fs.existsSync(DB_FILE)) return false;
+    const pending = _journal.slice();
+    db = new _SQL.Database(fs.readFileSync(DB_FILE));
+    let replayed = 0, failed = 0;
+    pending.forEach(([sql, params]) => {
+      try { db.run(sql, params); replayed++; } catch (_) { failed++; }
+    });
+    // Write the merged result straight back so the file and memory agree again.
+    fs.writeFileSync(DB_FILE, Buffer.from(db.export()));
+    rememberMtime();
+    _journal = [];
+    logLine(`DB: external edit detected (${reason}) — reloaded from disk and replayed ` +
+            `${replayed} pending change${replayed === 1 ? '' : 's'}` +
+            (failed ? `, ${failed} could not be replayed` : ''));
+    return true;
+  } catch (e) {
+    console.error('DB reload/replay failed:', e);
+    return false;
+  }
+}
+
+function writeNow() {
+  try {
+    fs.writeFileSync(DB_FILE, Buffer.from(db.export()));
+    rememberMtime();
+    _journal = [];
+  } catch (e) { console.error('DB flush error:', e); }
+}
+
 function flush() {
   clearTimeout(_flushTimer);
   _flushTimer = setTimeout(() => {
-    try { fs.writeFileSync(DB_FILE, Buffer.from(db.export())); }
-    catch(e) { console.error('DB flush error:', e); }
+    if (fileChangedExternally()) { reloadAndReplay('before flush'); return; }
+    writeNow();
   }, 500);
 }
 function flushSync() {
   clearTimeout(_flushTimer);
   _flushTimer = null;
-  if (db) fs.writeFileSync(DB_FILE, Buffer.from(db.export()));
+  if (!db) return;
+  if (fileChangedExternally()) { reloadAndReplay('before sync flush'); return; }
+  writeNow();
 }
 //  Persistent log file: every boot, crash, and shutdown lands in server.log 
 const SERVER_LOG = path.join(__dirname, 'server.log');
@@ -3344,7 +3422,7 @@ app.post('/api/db/table/:table/upsert', dmOnly, (req, res) => {
   const sql = `INSERT OR REPLACE INTO "${t}" (${keys.map(k => `"${k}"`).join(',')}) `
             + `VALUES (${keys.map(() => '?').join(',')})`;
   try {
-    db.run(sql, keys.map(k => normalizeCell(row[k])));
+    dbWrite(sql, keys.map(k => normalizeCell(row[k])));
     flush();
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: String(e.message || e) }); }
@@ -3361,7 +3439,7 @@ app.post('/api/db/table/:table/delete', dmOnly, (req, res) => {
   if (!whereCols.length) return res.status(400).json({ error: 'no key columns supplied' });
   const where = whereCols.map(c => `"${c}" = ?`).join(' AND ');
   try {
-    db.run(`DELETE FROM "${t}" WHERE ${where}`, whereCols.map(c => normalizeCell(key[c])));
+    dbWrite(`DELETE FROM "${t}" WHERE ${where}`, whereCols.map(c => normalizeCell(key[c])));
     flush();
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: String(e.message || e) }); }
