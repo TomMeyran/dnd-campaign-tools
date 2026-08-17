@@ -45,19 +45,6 @@ body{background:var(--bg);color:var(--txt);font-family:var(--fb);font-size:13px;
 .mode-btn{font-family:var(--fb);font-size:13px;padding:6px 16px;border:1px solid var(--brd);border-radius:var(--r);cursor:url('/art/link.cur'), pointer;background:var(--srf2);color:var(--txt2);transition:all .12s}
 .mode-btn:hover{color:var(--txt);background:var(--srf3)}
 .mode-btn.active{background:var(--gold2);border-color:var(--gold);color:#000;font-weight:600}
-/* ── Monster library editor ── */
-.mon-table th.mon-ab{width:46px;text-align:center}
-.mcell{width:100%;background:var(--srf2);border:1px solid var(--brd);border-radius:3px;color:var(--txt);
-  font-family:var(--fb);font-size:12px;padding:3px 5px}
-.mcell:focus{outline:none;border-color:var(--gold)}
-.mon-ab-in{width:42px;text-align:center;font-variant-numeric:tabular-nums}
-.mon-sm{width:52px;text-align:center}
-.mon-src{font-size:11px;color:var(--txt3);white-space:nowrap;text-align:center}
-/* A row whose ability scores look wrong — all still at the 10 default, or a value
-   outside the legal 1–30 range. Almost always a bad OCR read from a scanned book. */
-.mon-row.mon-suspect{background:rgba(180,80,20,.10)}
-.mon-row.mon-suspect td:first-child{box-shadow:inset 3px 0 0 #c8641e}
-.mon-row.dirty td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
 
 /* SUB TABS (equipment categories OR table selector) */
 .tab-bar{display:flex;align-items:flex-end;gap:2px;padding:10px 20px 0;background:var(--srf);border-bottom:1px solid var(--brd);flex-shrink:0;flex-wrap:wrap}
@@ -188,7 +175,6 @@ textarea.json-cell.bad{border-color:var(--danger);background:rgba(192,57,43,.08)
 
 <div class="mode-bar" id="modeBar" style="display:none">
   <button class="mode-btn active" data-mode="equipment">🎒 Equipment</button>
-  <button class="mode-btn" data-mode="monsters">👹 Monsters</button>
   <button class="mode-btn" data-mode="tables">🗄 Database Tables</button>
 </div>
 
@@ -222,14 +208,7 @@ textarea.json-cell.bad{border-color:var(--danger);background:rgba(192,57,43,.08)
 'use strict';
 
 // ── STATE ─────────────────────────────────────────────────────────────────────
-let mode        = 'equipment';   // 'equipment' | 'monsters' | 'tables'
-// ── Monster library editor state ──
-// The stat block lives in monster_templates.data as one JSON blob, which the raw
-// table editor shows as a 1,700-character textarea. This mode unpacks the fields a
-// DM actually corrects — the six ability scores above all, since OCR'd imports get
-// them wrong most often — into ordinary inputs, and repacks on save.
-let monDB       = [];            // [{template_id,name,source,cr,...,data:{…}}]
-let monFilter   = 'all';         // 'all' | 'srd' | 'book' | 'suspect'
+let mode        = 'equipment';   // 'equipment' | 'tables'
 let searchQ     = '';
 let confirmCb   = null;
 
@@ -302,8 +281,7 @@ function switchMode(m) {
   mode = m; searchQ = '';
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   renderChrome();
-  if (m === 'equipment')    renderEquipment();
-  else if (m === 'monsters') { if (!monDB.length) loadMonsters(); else renderMonsters(); }
+  if (m === 'equipment') renderEquipment();
   else renderTable();
 }
 
@@ -322,16 +300,6 @@ function renderChrome() {
       <button class="btn prim" onclick="addItem()">+ Add Item</button>
       <button class="btn dng" onclick="resetEquipment()">↺ Reset to defaults</button>
       <span class="tb-note">Saved live to the database — the NPC tool reads from here.</span>`;
-  } else if (mode === 'monsters') {
-    const n = k => monDB.filter(m => k === 'all' || (k === 'suspect' ? monSuspect(m) : m.source === k)).length;
-    sub.innerHTML = [['all','All'],['srd','SRD'],['book','From books'],['suspect','⚠ Needs checking']].map(([k,label]) =>
-      `<button class="tab-btn${k===monFilter?' active':''}" onclick="setMonFilter('${k}')">${label} <span class="tab-ct">${n(k)}</span></button>`
-    ).join('');
-    tb.innerHTML = `
-      <div class="srch-wrap"><input type="text" id="searchInput" placeholder="Search monsters…" autocomplete="off"></div>
-      <div class="t-sep"></div>
-      <button class="btn" onclick="loadMonsters()">⟳ Reload</button>
-      <span class="tb-note">Ability scores from scanned books are often wrong — “Needs checking” lists the suspect ones.</span>`;
   } else {
     sub.innerHTML = tablesMeta.map(t =>
       `<button class="tab-btn${t.name===currentTable?' active':''}" data-tbl="${esc(t.name)}" onclick="selectTable('${esc(t.name)}')">${esc(t.name)} <span class="tab-ct">${t.rowCount}</span></button>`
@@ -347,7 +315,6 @@ function renderChrome() {
   if (si) { si.value = searchQ; si.addEventListener('input', e => {
     searchQ = e.target.value;
     if (mode === 'equipment') renderEquipment();
-    else if (mode === 'monsters') renderMonsters();
     else renderTable();
   }); }
 }
@@ -510,125 +477,6 @@ function resetEquipment() {
 }
 
 // ══ GENERIC TABLE EDITOR ══════════════════════════════════════════════════════
-// ══ MONSTER LIBRARY EDITOR ════════════════════════════════════════════════════
-// monster_templates.data holds the whole stat block as JSON. Here the fields a DM
-// actually corrects get real inputs; everything else in the blob is preserved
-// untouched on save.
-const MON_ABIL = [['ms_str','STR'],['ms_dex','DEX'],['ms_con','CON'],['ms_int','INT'],['ms_wis','WIS'],['ms_cha','CHA']];
-
-// Which monsters look like a bad scan? Ability scores are the weak spot, and two
-// patterns give it away without needing any external reference:
-//   • every score still at the 10 default → the row was never read;
-//   • a score outside 1–30 → not a legal 5e value, so it's a misread.
-// Imported book monsters with a partial row are flagged too.
-function monSuspect(m) {
-  const d = m.data || {};
-  const vals = MON_ABIL.map(([k]) => Number(d[k]));
-  if (vals.every(v => v === 10)) return true;
-  if (vals.some(v => !Number.isFinite(v) || v < 1 || v > 30)) return true;
-  return false;
-}
-
-function setMonFilter(f) { monFilter = f; renderChrome(); renderMonsters(); }
-
-function loadMonsters() {
-  setStatus('Loading…');
-  return fetch('/api/db/table/monster_templates').then(r => r.json()).then(d => {
-    monDB = (d.rows || []).map(r => {
-      let data = {};
-      try { data = JSON.parse(r.data || '{}'); } catch (_) {}
-      return { ...r, data };
-    });
-    setStatus('Loaded', 'ok');
-    renderChrome();
-    renderMonsters();
-  }).catch(() => setStatus('Load failed', 'bad'));
-}
-
-function monFiltered() {
-  const q = searchQ.toLowerCase();
-  return monDB
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => monFilter === 'all' || (monFilter === 'suspect' ? monSuspect(m) : m.source === monFilter))
-    .filter(({ m }) => !q || String(m.name).toLowerCase().includes(q) || String(m.type || '').toLowerCase().includes(q));
-}
-
-function renderMonsters() {
-  const wrap = document.getElementById('tableWrap');
-  const rows = monFiltered();
-  const head = '<tr>' +
-    '<th>Name</th><th>Source</th><th>CR</th><th>AC</th><th>HP</th>' +
-    MON_ABIL.map(([, l]) => `<th class="mon-ab">${l}</th>`).join('') +
-    '<th class="td-act2">Row</th></tr>';
-  const body = rows.length ? rows.map(({ m, i }) => {
-    const d = m.data || {};
-    const warn = monSuspect(m) ? ' mon-suspect' : '';
-    const ab = MON_ABIL.map(([k]) =>
-      `<td><input class="mcell mon-ab-in" type="text" inputmode="numeric" data-f="${k}" value="${esc(d[k] ?? '')}"></td>`).join('');
-    return `<tr class="db-row mon-row${warn}" data-idx="${i}">
-      <td><input class="mcell" type="text" data-f="name" value="${esc(m.name || '')}"></td>
-      <td class="mon-src">${esc(m.source || '')}</td>
-      <td><input class="mcell mon-sm" type="text" data-f="cr" value="${esc(d.cr ?? m.cr ?? '')}"></td>
-      <td><input class="mcell" type="text" data-f="ac" value="${esc(d.ac ?? '')}"></td>
-      <td><input class="mcell" type="text" data-f="hp" value="${esc(d.hp ?? '')}"></td>
-      ${ab}
-      <td class="td-act2"><div class="grow-acts">
-        <button class="btn xs save" data-mact="save">Save</button>
-        <button class="btn xs dng" data-mact="del">✕</button></div></td></tr>`;
-  }).join('')
-   : `<tr><td colspan="${6 + MON_ABIL.length}" style="text-align:center;padding:40px;color:var(--txt3);font-style:italic">No monsters match.</td></tr>`;
-  wrap.innerHTML = `<table class="db-table gen mon-table"><thead>${head}</thead><tbody id="mtbd">${body}</tbody></table>`;
-  wireMonsterBody();
-}
-
-function wireMonsterBody() {
-  const tbd = document.getElementById('mtbd');
-  if (!tbd) return;
-  tbd.addEventListener('input', e => {
-    const tr = e.target.closest('tr'); if (tr) tr.classList.add('dirty');
-  });
-  tbd.addEventListener('click', e => {
-    const btn = e.target.closest('[data-mact]'); if (!btn) return;
-    const tr = btn.closest('tr'); if (!tr) return;
-    if (btn.dataset.mact === 'save') saveMonsterRow(tr);
-    if (btn.dataset.mact === 'del')  deleteMonsterRow(tr);
-  });
-}
-
-function saveMonsterRow(tr) {
-  const idx = +tr.dataset.idx;
-  const m = monDB[idx]; if (!m) return;
-  const get = f => { const el = tr.querySelector(`[data-f="${f}"]`); return el ? el.value.trim() : ''; };
-  // Merge onto the EXISTING blob so traits, actions and everything else survive.
-  const data = { ...m.data };
-  data.ac = get('ac'); data.hp = get('hp'); data.cr = get('cr');
-  MON_ABIL.forEach(([k]) => { const v = parseInt(get(k), 10); data[k] = Number.isFinite(v) ? v : 10; });
-  const name = get('name') || m.name;
-  data.name = name;
-  const row = { template_id: m.template_id, name, source: m.source, cr: data.cr,
-                type: m.type, size: m.size, data: JSON.stringify(data), created: m.created };
-  setStatus('Saving…');
-  fetch('/api/db/table/monster_templates/upsert', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ row })
-  }).then(r => r.json()).then(d => {
-    if (d && d.error) { setStatus(d.error, 'bad'); return; }
-    monDB[idx] = { ...m, name, cr: data.cr, data };
-    tr.classList.remove('dirty');
-    tr.classList.toggle('mon-suspect', monSuspect(monDB[idx]));
-    setStatus('Saved', 'ok');
-  }).catch(() => setStatus('Save failed', 'bad'));
-}
-
-function deleteMonsterRow(tr) {
-  const idx = +tr.dataset.idx;
-  const m = monDB[idx]; if (!m) return;
-  if (!confirm(`Delete the template "${m.name}"? Monsters already created from it are unaffected.`)) return;
-  fetch('/api/db/table/monster_templates/delete', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key: { template_id: m.template_id } })
-  }).then(r => r.json()).then(() => { setStatus('Deleted', 'ok'); loadMonsters(); })
-    .catch(() => setStatus('Delete failed', 'bad'));
-}
 
 function loadTablesList() {
   return fetch('/api/db/tables').then(r => r.json()).then(d => {

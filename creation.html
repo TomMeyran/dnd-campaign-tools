@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adamat — Creation</title>
+<style>
+  :root{
+    --ink:#1a0a00;--ink2:#3d1e00;--ink3:#6b3800;
+    --parchment:#fdf3e7;--parchment2:#f5e2c8;--parchment3:#e8c898;
+    --orange:#c45a00;--orange2:#e06800;--gold:#b8860b;
+    --danger:#a33;
+  }
+  *{box-sizing:border-box}
+  /* Custom arrow; inherited by everything. Clickable elements override
+     with url('/art/link.cur'), pointer. Paths are root-absolute. */
+  html,body{cursor:url('/art/pointer.cur'), default}
+  body{margin:0;background:#1a0a00;color:var(--ink);font-family:'Crimson Pro',Georgia,serif;min-height:100vh}
+  header{background:linear-gradient(180deg,#2a1000,#1a0a00);border-bottom:2px solid var(--orange);padding:10px 18px;display:flex;align-items:center;gap:14px}
+  h1{font-family:'Cinzel',serif;font-size:1.25rem;color:var(--orange2);margin:0;letter-spacing:.05em}
+  .sub{font-size:.8rem;color:var(--ink3)}
+  .wrap{max-width:900px;margin:0 auto;padding:16px}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+  .tab{font-family:'Cinzel',serif;font-size:.8rem;padding:6px 14px;background:var(--parchment2);border:1px solid var(--parchment3);border-bottom:none;border-radius:6px 6px 0 0;color:var(--ink2);cursor:url('/art/link.cur'), pointer}
+  .tab.active{background:var(--parchment);color:var(--ink);font-weight:700;box-shadow:0 -2px 0 var(--orange) inset}
+  .panel{background:var(--parchment);border:1px solid var(--parchment3);border-radius:0 6px 6px 6px;padding:16px;min-height:300px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
+  .field{display:flex;flex-direction:column;gap:3px;flex:1;min-width:130px}
+  .field.full{flex-basis:100%}
+  label{font-family:'Cinzel',serif;font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
+  input,select,textarea{font-family:'Crimson Pro',serif;font-size:.9rem;padding:5px 7px;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8;color:var(--ink);width:100%}
+  textarea{resize:vertical;min-height:52px}
+  .hint{font-size:.68rem;color:var(--ink3);font-style:italic}
+  .btn{font-family:'Cinzel',serif;font-size:.78rem;padding:6px 14px;border-radius:4px;border:1px solid var(--parchment3);background:var(--parchment2);color:var(--ink);cursor:url('/art/link.cur'), pointer}
+  .btn:hover{background:var(--parchment3)}
+  .btn-gold{background:var(--gold);border-color:#8a6508;color:#fff}
+  .btn-gold:hover{background:#a5790a}
+  .btn-danger{background:#e8c4c4;border-color:#c99;color:#7a1a1a}
+  .btn-sm{font-size:.68rem;padding:3px 8px}
+  .actions{display:flex;gap:8px;align-items:center;margin-top:12px;border-top:1px solid var(--parchment3);padding-top:12px}
+  .list-col{margin-top:16px}
+  .list-head{font-family:'Cinzel',serif;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+  .entry-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto;padding:4px;background:var(--parchment2);border-radius:4px}
+  .entry{display:flex;align-items:center;gap:5px;font-size:.78rem;padding:2px 4px 2px 9px;background:#fffdf8;border:1px solid var(--parchment3);border-radius:11px;cursor:url('/art/link.cur'), pointer}
+  .entry:hover{border-color:var(--orange)}
+  .entry.custom{border-left:3px solid var(--gold)}
+  .entry .x{color:var(--danger);font-weight:700;padding:0 3px;border-radius:50%}
+  .entry .x:hover{background:#e8c4c4}
+  .badge{font-size:.58rem;font-family:'Cinzel',serif;text-transform:uppercase;padding:0 5px;border-radius:6px;background:var(--gold);color:#fff}
+  .xr-row{display:flex;gap:8px;align-items:flex-end;margin-bottom:6px}
+  .xr-row .field{margin:0}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:6px;font-size:.85rem;color:#fff;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+  .toast.show{opacity:1}
+  .toast.ok{background:#2a6a3a}.toast.err{background:#a33}
+  .search{margin-bottom:6px}
+  .warn{background:#fbeecb;border:1px solid var(--gold);color:var(--ink2);font-size:.78rem;padding:6px 10px;border-radius:4px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚒ Creation</h1>
+  <span class="sub">Create &amp; edit custom weapons, spells, classes, feats, and races</span>
+</header>
+<div class="wrap">
+  <div class="tabs" id="tabs"></div>
+  <div class="panel">
+    <div class="warn" id="notDm" style="display:none">⚠ This tool is DM-only. Open it from the atlas while in DM view.</div>
+    <div id="formArea"></div>
+    <div class="actions" id="actions"></div>
+    <div class="list-col">
+      <div class="list-head">
+        <span id="listTitle">Existing entries</span>
+        <button class="btn btn-sm" id="reseedBtn" title="Restore built-in entries (custom ones are kept)">Restore defaults</button>
+      </div>
+      <input class="search" id="entrySearch" placeholder="Filter…">
+      <div class="entry-list" id="entryList"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ── DM key passthrough (so /api/db endpoints accept us) ──
+const DMKEY = new URLSearchParams(location.search).get('dmkey');
+function api(path, opts) {
+  opts = opts || {};
+  const url = path + (DMKEY ? (path.includes('?') ? '&' : '?') + 'dmkey=' + encodeURIComponent(DMKEY) : '');
+  return fetch(url, opts);
+}
+function toast(msg, kind) { const t = document.getElementById('toast'); t.textContent = msg; t.className = 'toast show ' + (kind || 'ok'); setTimeout(() => t.className = 'toast', 2200); }
+
+// ── Element-type definitions: each maps a friendly form to a DB table row ──
+// table: DB table  ·  catalog: read endpoint (flattened)  ·  reset: reseed endpoint
+// fields: form fields  ·  toRow(form)→{name,source,...cols, data:JSON}  ·  fromRow(catalogEntry)→form
+const SCHOOLS = ['Abjuration','Conjuration','Divination','Enchantment','Evocation','Illusion','Necromancy','Transmutation'];
+const ABILITIES = ['STR','DEX','CON','INT','WIS','CHA'];
+
+const TYPES = {
+  weapons: {
+    label: 'Weapons', table: 'equipment', catalog: null, reset: null,
+    // weapons live inside the equipment table (category='weapons'); no flat catalog endpoint
+    fields: [
+      { k:'name', label:'Name', full:false },
+      { k:'type', label:'Category', type:'select', opts:['simple','martial','simple ranged','martial ranged','magical'] },
+      { k:'cost', label:'Cost', placeholder:'15 gp' },
+      { k:'damage', label:'Damage', placeholder:'1d8' },
+      { k:'damageType', label:'Damage type', placeholder:'slashing' },
+      { k:'weight', label:'Weight (lb)', type:'number' },
+      { k:'properties', label:'Properties', full:true, placeholder:'finesse, light, thrown (20/60)' },
+      { k:'extraRolls', label:'Additional rolls', type:'extraRolls', full:true },
+      { k:'effect', label:'⚡ Magic-item effects (character-sheet modifiers + attached text) — applies when the weapon is magical', type:'effect', full:true },
+    ],
+  },
+  spells: {
+    label: 'Spells', table: 'spells', catalog: '/api/spells', reset: '/api/spells/reset',
+    fields: [
+      { k:'name', label:'Name' },
+      { k:'level', label:'Level (0=cantrip)', type:'number' },
+      { k:'school', label:'School', type:'select', opts:SCHOOLS },
+      { k:'time', label:'Casting time', placeholder:'1 action' },
+      { k:'range', label:'Range', placeholder:'60 ft' },
+      { k:'components', label:'Components', placeholder:'V,S,M' },
+      { k:'duration', label:'Duration', placeholder:'Instantaneous' },
+      { k:'classes', label:'Classes (comma-sep)', full:true, placeholder:'Wizard, Sorcerer' },
+      { k:'damage', label:'Damage', placeholder:'8d6' },
+      { k:'damageType', label:'Damage type', placeholder:'fire' },
+      { k:'save', label:'Save', type:'select', opts:['','STR','DEX','CON','INT','WIS','CHA'] },
+      { k:'attack', label:'Attack', placeholder:'ranged spell attack' },
+      { k:'heal', label:'Healing', placeholder:'1d8 + mod' },
+      { k:'scaleDice', label:'Scale +dice/level', placeholder:'1d6' },
+      { k:'scaleBase', label:'Scale base level', type:'number' },
+      { k:'area', label:'Area', placeholder:'20-ft-radius sphere' },
+      { k:'higher', label:'At higher levels', full:true },
+      { k:'effect', label:'Effect', type:'textarea', full:true },
+    ],
+    cols: ['level','school'],   // promoted to real columns (rest go in data)
+  },
+  classes: {
+    label: 'Classes', table: 'classes', catalog: '/api/classes', reset: '/api/classes/reset',
+    fields: [
+      { k:'name', label:'Name' },
+      { k:'hitDie', label:'Hit die', type:'select', opts:['d6','d8','d10','d12'] },
+      { k:'primary', label:'Primary ability', placeholder:'STR' },
+      { k:'saves', label:'Save proficiencies (comma-sep)', placeholder:'STR, CON' },
+      { k:'spellAbility', label:'Spellcasting ability', type:'select', opts:['','STR','DEX','CON','INT','WIS','CHA'] },
+      { k:'armor', label:'Armor proficiencies', full:true, placeholder:'Light, medium, shields' },
+      { k:'weapons', label:'Weapon proficiencies', full:true, placeholder:'Simple, martial' },
+      { k:'note', label:'Notes', type:'textarea', full:true },
+    ],
+  },
+  feats: {
+    label: 'Feats', table: 'feats', catalog: '/api/feats', reset: '/api/feats/reset',
+    fields: [
+      { k:'name', label:'Name' },
+      { k:'prereq', label:'Prerequisite', placeholder:'Str 13+' },
+      { k:'ability', label:'Fixed ability +1', type:'select', opts:['','STR','DEX','CON','INT','WIS','CHA'], note:'grants a fixed +1 to this ability' },
+      { k:'choiceAbilityFrom', label:'Ability choice (comma-sep, blank=none)', placeholder:'STR, DEX' },
+      { k:'choiceAbilityPick', label:'…choose how many', type:'number' },
+      { k:'choiceSkillFrom', label:'Skill choice (comma-sep or "all")', placeholder:'all' },
+      { k:'choiceSkillPick', label:'…choose how many', type:'number' },
+      { k:'languageChoice', label:'Extra languages', type:'number' },
+      { k:'desc', label:'Description', type:'textarea', full:true },
+    ],
+  },
+  monsters: {
+    label: 'Monsters', table: 'monster_templates', catalog: null, reset: null,
+    // The monster library behind "Create Monster ▾" in the NPC tool. Unlike the other
+    // types this table is keyed by template_id (a text slug), not an integer id — see
+    // pkOf()/buildRow(). Most entries were imported from scanned PDFs, so the ability
+    // scores are the field most likely to need correcting by hand.
+    pk: 'template_id',
+    fields: [
+      { k:'name', label:'Name' },
+      { k:'cr', label:'Challenge rating', placeholder:'1/4' },
+      { k:'size', label:'Size', type:'select', opts:['','Tiny','Small','Medium','Large','Huge','Gargantuan'] },
+      { k:'type', label:'Type', placeholder:'beast' },
+      { k:'alignment', label:'Alignment', placeholder:'unaligned' },
+      { k:'ac', label:'Armor Class', placeholder:'13 (natural armor)' },
+      { k:'hp', label:'Hit Points', placeholder:'11 (2d8 + 2)' },
+      { k:'speed', label:'Speed', placeholder:'40 ft.' },
+      { k:'ms_str', label:'STR', type:'number' }, { k:'ms_dex', label:'DEX', type:'number' },
+      { k:'ms_con', label:'CON', type:'number' }, { k:'ms_int', label:'INT', type:'number' },
+      { k:'ms_wis', label:'WIS', type:'number' }, { k:'ms_cha', label:'CHA', type:'number' },
+      { k:'savingThrows', label:'Saving throws', placeholder:'Str +5, Con +3' },
+      { k:'skills', label:'Skills', placeholder:'Perception +3, Stealth +4' },
+      { k:'senses', label:'Senses', full:true, placeholder:'darkvision 60 ft., passive Perception 13' },
+      { k:'languages', label:'Languages', placeholder:'Common' },
+      { k:'dmgRes', label:'Damage resistances', full:true },
+      { k:'dmgImm', label:'Damage immunities', full:true },
+      { k:'condImm', label:'Condition immunities', full:true },
+    ],
+    cols: ['cr','type','size'],   // promoted to real columns; the rest live in data
+  },
+  races: {
+    label: 'Races', table: 'races', catalog: '/api/races', reset: '/api/races/reset',
+    fields: [
+      { k:'name', label:'Name' },
+      { k:'size', label:'Size', type:'select', opts:['Small','Medium'] },
+      { k:'speed', label:'Speed (ft)', type:'number' },
+      { k:'darkvision', label:'Darkvision (ft, 0=none)', type:'number' },
+      { k:'abilityStr', label:'STR +', type:'number' }, { k:'abilityDex', label:'DEX +', type:'number' },
+      { k:'abilityCon', label:'CON +', type:'number' }, { k:'abilityInt', label:'INT +', type:'number' },
+      { k:'abilityWis', label:'WIS +', type:'number' }, { k:'abilityCha', label:'CHA +', type:'number' },
+      { k:'skills', label:'Granted skills (comma-sep)', placeholder:'Perception' },
+      { k:'languages', label:'Languages (comma-sep)', full:true, placeholder:'Common, Elvish' },
+      { k:'languageChoice', label:'Extra languages', type:'number' },
+      { k:'traits', label:'Traits', type:'traits', full:true },
+    ],
+  },
+};
+
+let currentType = 'weapons';
+let editingId = null;      // null = creating new; otherwise editing this row id
+let entries = [];          // catalog entries for the current type
+let rawRows = [];          // raw DB rows (for id + source lookup)
+
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+// ── Tabs ──
+function buildTabs() {
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = '';
+  Object.keys(TYPES).forEach(k => {
+    const t = el('div', 'tab' + (k === currentType ? ' active' : ''), TYPES[k].label);
+    t.addEventListener('click', () => { currentType = k; editingId = null; buildTabs(); buildForm(); loadEntries(); });
+    tabs.appendChild(t);
+  });
+}
+
+// ── Form ──
+function buildForm(values) {
+  values = values || {};
+  const def = TYPES[currentType];
+  const area = document.getElementById('formArea');
+  area.innerHTML = '';
+  let row = el('div', 'row');
+  const flush = () => { if (row.children.length) { area.appendChild(row); row = el('div', 'row'); } };
+
+  def.fields.forEach(f => {
+    if (f.full) flush();
+    const field = el('div', 'field' + (f.full ? ' full' : ''));
+    field.appendChild(el('label', null, f.label));
+    let input;
+    if (f.type === 'select') {
+      input = el('select');
+      (f.opts || []).forEach(o => { const opt = el('option', null, o === '' ? '—' : o); opt.value = o; input.appendChild(opt); });
+    } else if (f.type === 'textarea') {
+      input = el('textarea');
+    } else if (f.type === 'extraRolls') {
+      input = buildExtraRolls(values[f.k] || []); field.appendChild(input); area.appendChild(field); flush(); return;
+    } else if (f.type === 'effect') {
+      input = buildEffectEditor(values[f.k] || null); field.appendChild(input);
+      // Magic-item effects are only relevant to magical items — show this field only when
+      // the Category select is 'magical', and toggle it live as the category changes.
+      field.dataset.magicalOnly = '1';
+      const typeSel = document.getElementById('f_type');
+      const sync = () => { field.style.display = (typeSel && typeSel.value === 'magical') ? '' : 'none'; };
+      if (typeSel) typeSel.addEventListener('change', sync);
+      sync();
+      area.appendChild(field); flush(); return;
+    } else if (f.type === 'traits') {
+      input = buildTraits(values[f.k] || []); field.appendChild(input); area.appendChild(field); flush(); return;
+    } else {
+      input = el('input'); input.type = f.type === 'number' ? 'number' : 'text';
+      if (f.placeholder) input.placeholder = f.placeholder;
+    }
+    input.id = 'f_' + f.k;
+    if (values[f.k] != null) input.value = values[f.k];
+    field.appendChild(input);
+    if (f.note) field.appendChild(el('div', 'hint', f.note));
+    if (f.full) { area.appendChild(field); flush(); } else row.appendChild(field);
+  });
+  flush();
+  buildActions();
+}
+
+// Additional rolls repeater (weapons): each row = { title, dice }
+function buildExtraRolls(list) {
+  const wrap = el('div'); wrap.id = 'f_extraRolls'; wrap._rows = [];
+  const rowsBox = el('div');
+  const addRow = (val) => {
+    val = val || { title:'', dice:'' };
+    const r = el('div', 'xr-row');
+    const t = el('div', 'field'); t.appendChild(el('label', null, 'Title')); const ti = el('input'); ti.placeholder = 'e.g. Sneak Attack'; ti.value = val.title || ''; t.appendChild(ti); r.appendChild(t);
+    const d = el('div', 'field'); d.appendChild(el('label', null, 'Dice')); const di = el('input'); di.placeholder = '2d6'; di.value = val.dice || ''; d.appendChild(di); r.appendChild(d);
+    const rm = el('button', 'btn btn-danger btn-sm', '✕'); rm.type = 'button'; rm.addEventListener('click', () => { rowsBox.removeChild(r); wrap._rows = wrap._rows.filter(x => x !== entry); }); r.appendChild(rm);
+    const entry = { ti, di }; wrap._rows.push(entry);
+    rowsBox.appendChild(r);
+  };
+  (list || []).forEach(addRow);
+  const add = el('button', 'btn btn-sm', '+ Add roll'); add.type = 'button'; add.style.marginTop = '4px'; add.addEventListener('click', () => addRow());
+  wrap.appendChild(rowsBox); wrap.appendChild(add);
+  wrap._collect = () => wrap._rows.map(x => ({ title: x.ti.value.trim(), dice: x.di.value.trim() })).filter(x => x.title || x.dice);
+  return wrap;
+}
+
+// ── Effect editor (magic-item modifiers) — same data model as the character sheet's ──
+// { modifiers:[{kind:'sheet',target,op,value}], text } stored under data.effect.
+const FX_ABILITIES = [['str','Strength'],['dex','Dexterity'],['con','Constitution'],['int','Intelligence'],['wis','Wisdom'],['cha','Charisma']];
+const FX_SKILLS = [['acrobatics','Acrobatics'],['animalHandling','Animal Handling'],['arcana','Arcana'],['athletics','Athletics'],['deception','Deception'],['history','History'],['insight','Insight'],['intimidation','Intimidation'],['investigation','Investigation'],['medicine','Medicine'],['nature','Nature'],['perception','Perception'],['performance','Performance'],['persuasion','Persuasion'],['religion','Religion'],['sleightOfHand','Sleight of Hand'],['stealth','Stealth'],['survival','Survival']];
+const FX_DMG = ['acid','bludgeoning','cold','fire','force','lightning','necrotic','piercing','poison','psychic','radiant','slashing','thunder'];
+const FX_OP_LABEL = { add:'Add / subtract', set:'Set to', advantage:'Advantage', disadvantage:'Disadvantage', proficiency:'Proficiency', expertise:'Expertise', grant:'Grant' };
+const FX_TARGETS = (() => {
+  const t = []; const p = (id,label,group,ops)=>t.push({id,label,group,ops});
+  FX_ABILITIES.forEach(([k,l])=>{ p('ability.'+k, l+' score','Abilities',['add','set']); p('save.'+k, l+' saving throw','Abilities',['add','advantage','disadvantage','proficiency']); });
+  FX_SKILLS.forEach(([k,l])=>p('skill.'+k, l+' (skill)','Skills',['add','advantage','disadvantage','proficiency','expertise']));
+  p('ac','Armor Class','Combat',['add','set']); p('initiative','Initiative','Combat',['add','advantage','disadvantage']);
+  p('speed.walk','Walking speed','Combat',['add','set']); p('speed.fly','Flying speed','Combat',['add','set','grant']); p('speed.swim','Swimming speed','Combat',['add','set','grant']); p('speed.climb','Climbing speed','Combat',['add','set','grant']);
+  p('hp.max','Hit Point maximum','Combat',['add']); p('hp.temp','Temporary HP','Combat',['add']);
+  p('attack.hit','Attack rolls (to-hit)','Attacks',['add']); p('attack.damage','Weapon damage','Attacks',['add']); p('attack.extraDamage','Extra damage die','Attacks',['add']);
+  p('spell.saveDC','Spell save DC','Spellcasting',['add']); p('spell.attack','Spell attack bonus','Spellcasting',['add']);
+  p('resistance','Damage resistance','Defenses',['grant']); p('immunity','Damage immunity','Defenses',['grant']); p('vulnerability','Damage vulnerability','Defenses',['grant']);
+  p('sense.darkvision','Darkvision','Senses',['grant']); p('sense.blindsight','Blindsight','Senses',['grant']); p('sense.tremorsense','Tremorsense','Senses',['grant']); p('sense.truesight','Truesight','Senses',['grant']);
+  p('passive.perception','Passive Perception','Passives',['add']); p('passive.investigation','Passive Investigation','Passives',['add']); p('passive.insight','Passive Insight','Passives',['add']);
+  p('prof.armor','Armor proficiency','Proficiencies',['grant']); p('prof.weapon','Weapon proficiency','Proficiencies',['grant']); p('prof.tool','Tool proficiency','Proficiencies',['grant']); p('prof.language','Language','Proficiencies',['grant']);
+  return t;
+})();
+function fxValueKind(target, op) {
+  if (['resistance','immunity','vulnerability','attack.extraDamage'].includes(target)) return 'damageType';
+  if (target.startsWith('sense.') || target.startsWith('speed.')) return op==='grant'?'range':'number';
+  if (target.startsWith('prof.')) return 'text';
+  if (['advantage','disadvantage','proficiency','expertise'].includes(op)) return 'none';
+  return 'number';
+}
+
+function buildEffectEditor(effect) {
+  effect = effect || { modifiers:[], text:'' };
+  const wrap = el('div'); wrap.id = 'f_effect'; wrap._mods = (effect.modifiers||[]).map(m=>({...m}));
+  const modsBox = el('div'); modsBox.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-bottom:6px';
+  const drawMod = (m) => {
+    const r = el('div'); r.className='fx-mod'; r.style.cssText='display:flex;gap:5px;align-items:center;flex-wrap:wrap;font-size:.82rem;background:#fffdf8;border:1px solid var(--parchment3);border-radius:4px;padding:3px 6px';
+    const tdef = FX_TARGETS.find(t=>t.id===m.target);
+    const lbl = el('span',null,(tdef?tdef.label:m.target)); lbl.style.cssText='flex:1;min-width:120px'; r.appendChild(lbl);
+    const opSel = el('select'); (tdef?tdef.ops:['add']).forEach(op=>{const o=el('option',null,FX_OP_LABEL[op]||op);o.value=op;if(op===m.op)o.selected=true;opSel.appendChild(o);}); r.appendChild(opSel);
+    const valWrap = el('span'); r.appendChild(valWrap);
+    const renderVal = () => { valWrap.innerHTML=''; const kind=fxValueKind(m.target,m.op); if(kind==='none')return;
+      if(kind==='damageType'){ const s=el('select'); FX_DMG.forEach(d=>{const o=el('option',null,d);o.value=d;if(d===m.value)o.selected=true;s.appendChild(o);}); if(!m.value)m.value=FX_DMG[0]; s.addEventListener('change',()=>m.value=s.value); valWrap.appendChild(s); }
+      else { const i=el('input'); i.style.width='70px'; i.placeholder=kind==='range'?'ft':(kind==='text'?'name':'0 or 2d6'); i.value=m.value||''; i.addEventListener('input',()=>m.value=i.value); valWrap.appendChild(i); } };
+    opSel.addEventListener('change',()=>{m.op=opSel.value;renderVal();}); renderVal();
+    const rm=el('button','btn btn-danger btn-sm','✕'); rm.type='button'; rm.addEventListener('click',()=>{ wrap._mods=wrap._mods.filter(x=>x!==m); modsBox.removeChild(r); }); r.appendChild(rm);
+    modsBox.appendChild(r);
+  };
+  wrap._mods.forEach(drawMod);
+
+  // searchable-on-focus target picker
+  const addWrap = el('div'); addWrap.style.position='relative';
+  const search = el('input','fx-search'); search.placeholder='Add an effect — click to see all, or type to filter…'; search.style.cssText='width:100%;font-size:.85rem;padding:5px 8px;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8';
+  const drop = el('div'); drop.style.cssText='display:none;position:absolute;left:0;right:0;top:100%;z-index:50;max-height:230px;overflow-y:auto;background:var(--parchment);border:1px solid var(--parchment3);box-shadow:0 6px 18px rgba(0,0,0,.25)';
+  const renderDrop = (q) => { q=(q||'').toLowerCase().trim(); drop.innerHTML=''; let g=null;
+    FX_TARGETS.filter(t=>!q||t.label.toLowerCase().includes(q)||t.group.toLowerCase().includes(q)).forEach(t=>{
+      if(t.group!==g){ const gg=el('div',null,t.group); gg.style.cssText='font-size:.58rem;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);padding:4px 9px 1px;background:var(--parchment2);position:sticky;top:0'; drop.appendChild(gg); g=t.group; }
+      const d=el('div',null,t.label); d.style.cssText="padding:4px 9px;font-size:.84rem;color:var(--ink2);cursor:url('/art/link.cur'), pointer"; d.onmouseover=()=>d.style.background='var(--parchment2)'; d.onmouseout=()=>d.style.background='';
+      d.addEventListener('mousedown',e=>{ e.preventDefault(); if(wrap._mods.length>=100){toast('Effect limit reached (100)','err');return;} const m={kind:'sheet',target:t.id,op:t.ops[0],value:''}; wrap._mods.push(m); drawMod(m); drop.style.display='none'; search.value=''; }); drop.appendChild(d); }); };
+  search.addEventListener('focus',()=>{ renderDrop(search.value); drop.style.display='block'; });
+  search.addEventListener('input',()=>{ renderDrop(search.value); drop.style.display='block'; });
+  search.addEventListener('blur',()=>setTimeout(()=>drop.style.display='none',150));
+  addWrap.appendChild(search); addWrap.appendChild(drop);
+
+  // attached text
+  const txtLabel = el('label',null,'Attached text (shown on the item)'); txtLabel.style.marginTop='8px';
+  const txt = el('textarea'); txt.id='f_effect_text'; txt.value = effect.text || ''; txt.style.marginTop='2px';
+
+  wrap.appendChild(modsBox); wrap.appendChild(addWrap); wrap.appendChild(txtLabel); wrap.appendChild(txt);
+  wrap._collect = () => {
+    const modifiers = wrap._mods.map(m=>({ id:m.id||('fx'+Math.random().toString(36).slice(2,7)), kind:'sheet', target:m.target, op:m.op, value:m.value||'' }));
+    const text = txt.value.trim();
+    return (modifiers.length || text) ? { type:'magical', modifiers, spells:[], text } : null;
+  };
+  return wrap;
+}
+
+// Traits repeater (races): each row = { name, desc }
+function buildTraits(list) {
+  const wrap = el('div'); wrap.id = 'f_traits'; wrap._rows = [];
+  const rowsBox = el('div');
+  const addRow = (val) => {
+    val = val || { name:'', desc:'' };
+    const r = el('div', 'xr-row');
+    const t = el('div', 'field'); t.appendChild(el('label', null, 'Trait')); const ti = el('input'); ti.placeholder = 'Darkvision'; ti.value = val.name || ''; t.appendChild(ti); r.appendChild(t);
+    const d = el('div', 'field'); d.style.flex = '2'; d.appendChild(el('label', null, 'Description')); const di = el('input'); di.value = val.desc || ''; d.appendChild(di); r.appendChild(d);
+    const rm = el('button', 'btn btn-danger btn-sm', '✕'); rm.type = 'button'; rm.addEventListener('click', () => { rowsBox.removeChild(r); wrap._rows = wrap._rows.filter(x => x !== entry); }); r.appendChild(rm);
+    const entry = { ti, di }; wrap._rows.push(entry); rowsBox.appendChild(r);
+  };
+  (list || []).forEach(addRow);
+  const add = el('button', 'btn btn-sm', '+ Add trait'); add.type = 'button'; add.style.marginTop = '4px'; add.addEventListener('click', () => addRow());
+  wrap.appendChild(rowsBox); wrap.appendChild(add);
+  wrap._collect = () => wrap._rows.map(x => ({ name: x.ti.value.trim(), desc: x.di.value.trim() })).filter(x => x.name || x.desc);
+  return wrap;
+}
+
+function fv(k) { const e = document.getElementById('f_' + k); return e ? e.value.trim() : ''; }
+function fnum(k) { const v = fv(k); return v === '' ? undefined : Number(v); }
+function csv(k) { return fv(k).split(',').map(s => s.trim()).filter(Boolean); }
+
+function buildActions() {
+  const a = document.getElementById('actions');
+  a.innerHTML = '';
+  const save = el('button', 'btn btn-gold', editingId ? 'Save changes' : '＋ Create');
+  save.addEventListener('click', saveEntry);
+  a.appendChild(save);
+  if (editingId) {
+    const cancel = el('button', 'btn', 'Cancel edit');
+    cancel.addEventListener('click', () => { editingId = null; buildForm(); });
+    a.appendChild(cancel);
+    const raw = rawRows.find(r => r.id === editingId);
+    if (raw && raw.source !== 'Custom') a.appendChild(el('span', 'hint', 'Editing an official entry in place. Your change persists (Restore defaults only re-adds missing built-ins; it never overwrites).'));
+    else a.appendChild(el('span', 'hint', 'Editing a custom entry.'));
+  } else {
+    a.appendChild(el('span', 'hint', 'New entries are saved as Custom and survive a "Restore defaults".'));
+  }
+}
+
+// ── Build the DB row from the form for the current type ──
+function buildRow() {
+  const def = TYPES[currentType];
+  const name = fv('name');
+  if (!name) { toast('Name is required', 'err'); return null; }
+
+  if (currentType === 'weapons') {
+    const data = { name, cost: fv('cost'), damage: fv('damage'), damageType: fv('damageType'),
+      weight: fnum('weight') || 0, type: fv('type'), properties: fv('properties'), edition:'Custom', source:'Custom' };
+    const xr = document.getElementById('f_extraRolls'); if (xr && xr._collect) { const rolls = xr._collect(); if (rolls.length) data.extraRolls = rolls; }
+    // Effects only belong to magical items; ignore the editor for any other category.
+    if (data.type === 'magical') {
+      const fx = document.getElementById('f_effect');
+      const effect = fx && fx._collect ? fx._collect() : null;
+      if (effect) {
+        data.effect = effect;
+        data.text = effect.text || '';     // keep the flat text mirror the sheet also reads
+        data.magical = true;               // marks the item magical on the sheet
+      }
+    }
+    const row = { category:'weapons', sort_order: 999, data: JSON.stringify(data) };
+    if (editingId) row.id = editingId;
+    return row;
+  }
+
+  // catalog types (spells/classes/feats/races): {name, source, [promoted cols], data:JSON}
+  const data = {};
+  if (currentType === 'spells') {
+    ['time','range','components','duration','damage','damageType','attack','heal','area','higher','effect','scaleDice']
+      .forEach(k => { const v = fv(k); if (v) data[k] = v; });
+    const sv = fv('save'); if (sv) data.save = sv;
+    const sb = fnum('scaleBase'); if (sb != null) data.scaleBase = sb;
+    const cls = csv('classes'); if (cls.length) data.classes = cls;
+    data.confidence = 'high';
+  } else if (currentType === 'classes') {
+    ['hitDie','primary','spellAbility','armor','weapons','note'].forEach(k => { const v = fv(k); if (v) data[k] = v; });
+    const saves = csv('saves'); if (saves.length) data.saves = saves;
+  } else if (currentType === 'feats') {
+    const pre = fv('prereq'); if (pre) data.prereq = pre;
+    const ab = fv('ability'); if (ab) data.ability = { [ab.toLowerCase()]: 1 };
+    const caFrom = csv('choiceAbilityFrom'), caPick = fnum('choiceAbilityPick');
+    if (caFrom.length && caPick) data.choiceAbility = { pick: caPick, from: caFrom.map(a => a.toLowerCase()), amount: 1 };
+    const csFrom = fv('choiceSkillFrom'), csPick = fnum('choiceSkillPick');
+    if (csFrom && csPick) data.choiceSkill = { pick: csPick, from: /^all$/i.test(csFrom) ? 'all' : csv('choiceSkillFrom') };
+    const lc = fnum('languageChoice'); if (lc) data.languageChoice = lc;
+    const desc = fv('desc'); if (desc) data.desc = desc;
+  } else if (currentType === 'races') {
+    data.ability = {};
+    ABILITIES.forEach(a => { const v = fnum('ability' + a.charAt(0) + a.slice(1,3).toLowerCase()); if (v) data.ability[a.toLowerCase()] = v; });
+    const size = fv('size'); if (size) data.size = size;
+    const sp = fnum('speed'); if (sp != null) data.speed = sp;
+    const dv = fnum('darkvision'); if (dv != null) data.darkvision = dv;
+    const sk = csv('skills'); if (sk.length) data.skills = sk;
+    const lg = csv('languages'); if (lg.length) data.languages = lg;
+    const lc = fnum('languageChoice'); if (lc) data.languageChoice = lc;
+    const tr = document.getElementById('f_traits'); if (tr && tr._collect) { const t = tr._collect(); if (t.length) data.traits = t; }
+  }
+
+  if (currentType === 'monsters') {
+    // Merge onto the EXISTING stat block: traits, actions, reactions and legendary
+    // actions aren't in this form, and rebuilding from scratch would silently wipe
+    // them. Only the fields shown here are overwritten.
+    const prev = editingId ? ((rawRows.find(r => r._pk === editingId) || {})._data || {}) : {};
+    const md = { ...prev };
+    ['ac','hp','speed','alignment','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm']
+      .forEach(k => { md[k] = fv(k); });
+    ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => {
+      const v = fnum(k); md[k] = (v == null || !Number.isFinite(v)) ? 10 : v;
+    });
+    md.name = name;
+    md.cr   = fv('cr');
+    md.size = fv('size');
+    md.type = fv('type');
+    const mrow = {
+      template_id: editingId || ('custom_' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')),
+      name,
+      source: editingId ? ((rawRows.find(r => r._pk === editingId) || {}).source || 'custom') : 'custom',
+      cr: md.cr, type: md.type, size: md.size,
+      data: JSON.stringify(md),
+      created: editingId ? ((rawRows.find(r => r._pk === editingId) || {}).created || Date.now()) : Date.now(),
+    };
+    return mrow;
+  }
+
+  const row = { name, source: editingId ? (rawRows.find(r => r.id === editingId) || {}).source || 'Custom' : 'Custom', data: JSON.stringify(data) };
+  if (currentType === 'spells') { row.level = fnum('level') || 0; row.school = fv('school'); }
+  if (editingId) row.id = editingId;
+  return row;
+}
+
+async function saveEntry() {
+  const row = buildRow();
+  if (!row) return;
+  const table = TYPES[currentType].table;
+  try {
+    const r = await api(`/api/db/table/${table}/upsert`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ row }) });
+    const j = await r.json();
+    if (!r.ok) { toast(j.error || 'Save failed', 'err'); return; }
+    toast(editingId ? 'Saved changes' : 'Created "' + fv('name') + '"');
+    editingId = null; buildForm(); loadEntries();
+  } catch (e) { toast('Save failed', 'err'); }
+}
+
+// ── Existing entries list ──
+async function loadEntries() {
+  const def = TYPES[currentType];
+  document.getElementById('listTitle').textContent = 'Existing ' + def.label.toLowerCase();
+  // raw rows (for id + source)
+  try {
+    const rawR = await api(`/api/db/table/${def.table}`).then(r => r.json());
+    rawRows = (rawR.rows || []).map(r => ({ ...r, _data: safeParse(r.data) }));
+  } catch (e) { rawRows = []; }
+  // Most tables key on an integer `id`; monster_templates keys on `template_id`.
+  // Normalise to `_pk` so the list/edit/delete paths don't care which it is.
+  const pkCol = def.pk || 'id';
+  rawRows.forEach(r => { r._pk = r[pkCol]; });
+  if (currentType === 'weapons') {
+    entries = rawRows.filter(r => r.category === 'weapons').map(r => ({ id: r._pk, name: r._data.name, source: r._data.source || (r._data.edition === 'Custom' ? 'Custom' : ''), _row: r }));
+  } else {
+    entries = rawRows.map(r => ({ id: r._pk, name: r.name, source: r.source, _row: r }));
+  }
+  entries.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  renderEntries();
+}
+function safeParse(s) { try { return JSON.parse(s || '{}'); } catch { return {}; } }
+
+function renderEntries() {
+  const q = (document.getElementById('entrySearch').value || '').toLowerCase();
+  const box = document.getElementById('entryList');
+  box.innerHTML = '';
+  entries.filter(e => (e.name || '').toLowerCase().includes(q)).forEach(e => {
+    // Monster sources are lowercase ('srd' / 'book' / 'custom'); everything else uses
+    // 'Custom'. Compare case-insensitively, and show the source as the badge so an
+    // imported monster is distinguishable from a hand-made one at a glance.
+    const isCustom = /^custom$/i.test(e.source || '');
+    const chip = el('div', 'entry' + (isCustom ? ' custom' : ''));
+    chip.appendChild(el('span', null, e.name || '(unnamed)'));
+    if (e.source && (isCustom || currentType === 'monsters')) chip.appendChild(el('span', 'badge', String(e.source).toLowerCase()));
+    const x = el('span', 'x', '✕'); x.title = 'Delete';
+    x.addEventListener('click', (ev) => { ev.stopPropagation(); deleteEntry(e); });
+    chip.appendChild(x);
+    chip.addEventListener('click', () => editEntry(e));
+    box.appendChild(chip);
+  });
+  if (!box.children.length) box.appendChild(el('span', 'hint', 'None yet.'));
+}
+
+// ── Load an entry into the form for editing ──
+function editEntry(e) {
+  editingId = e.id;
+  const def = TYPES[currentType];
+  const data = e._row._data || {};
+  const v = {};
+  if (currentType === 'weapons') {
+    Object.assign(v, { name: data.name, cost: data.cost, damage: data.damage, damageType: data.damageType, weight: data.weight, type: data.type, properties: data.properties, extraRolls: data.extraRolls || [],
+      effect: data.effect || (data.text ? { modifiers:[], text:data.text } : null) });
+  } else if (currentType === 'spells') {
+    Object.assign(v, { name: e._row.name, level: e._row.level, school: e._row.school });
+    ['time','range','components','duration','damage','damageType','save','attack','heal','area','higher','effect','scaleDice','scaleBase'].forEach(k => { if (data[k] != null) v[k] = data[k]; });
+    if (Array.isArray(data.classes)) v.classes = data.classes.join(', ');
+  } else if (currentType === 'classes') {
+    Object.assign(v, { name: e._row.name });
+    ['hitDie','primary','spellAbility','armor','weapons','note'].forEach(k => { if (data[k] != null) v[k] = data[k]; });
+    if (Array.isArray(data.saves)) v.saves = data.saves.join(', ');
+  } else if (currentType === 'feats') {
+    v.name = e._row.name; if (data.prereq) v.prereq = data.prereq; if (data.desc) v.desc = data.desc;
+    if (data.ability) v.ability = Object.keys(data.ability)[0].toUpperCase();
+    if (data.choiceAbility) { v.choiceAbilityFrom = (data.choiceAbility.from === 'all' ? 'all' : (data.choiceAbility.from||[]).map(a=>a.toUpperCase()).join(', ')); v.choiceAbilityPick = data.choiceAbility.pick; }
+    if (data.choiceSkill) { v.choiceSkillFrom = data.choiceSkill.from === 'all' ? 'all' : (data.choiceSkill.from||[]).join(', '); v.choiceSkillPick = data.choiceSkill.pick; }
+    if (data.languageChoice) v.languageChoice = data.languageChoice;
+  } else if (currentType === 'monsters') {
+    v.name = e._row.name;
+    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm']
+      .forEach(k => { if (data[k] != null) v[k] = data[k]; });
+    ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => { v[k] = (data[k] != null ? data[k] : 10); });
+  } else if (currentType === 'races') {
+    v.name = e._row.name;
+    ['size','speed','darkvision','languageChoice'].forEach(k => { if (data[k] != null) v[k] = data[k]; });
+    (data.ability ? Object.entries(data.ability) : []).forEach(([ab, n]) => { v['ability' + ab.charAt(0).toUpperCase() + ab.slice(1)] = n; });
+    if (Array.isArray(data.skills)) v.skills = data.skills.join(', ');
+    if (Array.isArray(data.languages)) v.languages = data.languages.join(', ');
+    v.traits = data.traits || [];
+  }
+  buildForm(v);
+  window.scrollTo(0, 0);
+}
+
+async function deleteEntry(e) {
+  if (!confirm('Delete "' + e.name + '"? This cannot be undone.')) return;
+  const table = TYPES[currentType].table;
+  try {
+    // Key by whichever column this table actually uses (monster_templates: template_id).
+    const pkCol = TYPES[currentType].pk || 'id';
+    const r = await api(`/api/db/table/${table}/delete`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ key: { [pkCol]: e.id } }) });
+    const j = await r.json();
+    if (!r.ok) { toast(j.error || 'Delete failed', 'err'); return; }
+    toast('Deleted "' + e.name + '"');
+    if (editingId === e.id) { editingId = null; buildForm(); }
+    loadEntries();
+  } catch (err) { toast('Delete failed', 'err'); }
+}
+
+// ── Restore defaults (reseed; keeps custom) ──
+document.getElementById('reseedBtn').addEventListener('click', async () => {
+  const def = TYPES[currentType];
+  if (currentType === 'weapons') { toast('Weapons have no reseed — official weapons live in Equipment.', 'err'); return; }
+  if (!def.reset) { toast(def.label + ' have no built-in defaults to restore.', 'err'); return; }
+  if (!confirm('Re-add any missing built-in ' + def.label.toLowerCase() + '?\n\nThis only restores official entries that were deleted. It never overwrites or deletes — custom entries and your edits are all kept.')) return;
+  try { await api(def.reset, { method:'POST' }); toast('Defaults restored'); loadEntries(); }
+  catch (e) { toast('Restore failed', 'err'); }
+});
+document.getElementById('entrySearch').addEventListener('input', renderEntries);
+
+// ── DM gate + init ──
+(async () => {
+  try {
+    const who = await api('/api/whoami').then(r => r.json());
+    if (!who || !who.isDM) { document.getElementById('notDm').style.display = ''; }
+  } catch (e) {}
+  buildTabs(); buildForm(); loadEntries();
+})();
+</script>
+</body>
+</html>
