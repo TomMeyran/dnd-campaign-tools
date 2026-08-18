@@ -1328,3 +1328,9 @@ input.npc-edit-field { height: 1.7em; }
 /* Size changes animate on the hexagon itself, since that is the element that carries the
    token's width/height (see sizeTokenEl). */
 .map-token-hex { transition: width .2s, height .2s; }
+
+/* Section headings in the token picker. The same monster can legitimately appear in both
+   sections - once as an existing sheet to place, once as a library entry that spawns a new
+   one - so the headings are what stop that reading as a duplicate. */
+.tkp-group { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.08em; color: #9a8a5a; padding: 8px 4px 3px; border-bottom: 1px solid #3a2c12; margin-bottom: 3px; }
+.tkp-group:not(:first-child) { margin-top: 6px; }

@@ -235,6 +235,14 @@
     box.innerHTML = '';
     var n = 0;
 
+    /* Two sections, each with a heading. An already-spawned monster shows up as a SHEET
+       here and as its TEMPLATE below - same name, different meaning (add this creature /
+       create another one). The headings are what stop that reading as a duplicate. */
+    var sheetHits = _addSheets.sheets.filter(function (sh) {
+      return !inHere[sh.npcId] && (!q || (sh.name || '').toLowerCase().indexOf(q) >= 0);
+    });
+    if (sheetHits.length) box.appendChild(elText('div', 'cp-add-group', 'Existing creatures'));
+
     _addSheets.sheets.forEach(function (sh) {
       if (inHere[sh.npcId]) return;                                   // already fighting
       if (q && (sh.name || '').toLowerCase().indexOf(q) < 0) return;
@@ -248,8 +256,12 @@
       box.appendChild(it);
     });
 
-    (_addSheets.templates || []).forEach(function (t) {
-      if (q && (t.name || '').toLowerCase().indexOf(q) < 0) return;
+    var tplHits = (_addSheets.templates || []).filter(function (t) {
+      return !q || (t.name || '').toLowerCase().indexOf(q) >= 0;
+    });
+    if (tplHits.length) box.appendChild(elText('div', 'cp-add-group', 'Monster library — creates a new creature'));
+
+    tplHits.forEach(function (t) {
       if (n++ > 120) return;
       var it = document.createElement('div');
       it.className = 'cp-add-item cp-add-tpl';
@@ -856,6 +868,7 @@
     '.cp-add-kind{flex-shrink:0;font-size:0.64rem;text-transform:uppercase;letter-spacing:0.05em;color:#9a8a5a}',
     '.cp-add-tpl .cp-add-kind{color:#d8b25a;border:1px solid #6a4a10;border-radius:999px;padding:1px 6px}',
     '.cp-add-item.cp-add-busy{opacity:0.5;pointer-events:none}',
+    '.cp-add-group{font-size:0.62rem;text-transform:uppercase;letter-spacing:0.08em;color:#9a8a5a;padding:8px 7px 3px;border-bottom:1px solid #3a2c12;margin-bottom:3px}',
     '.cp-add-hint{padding:6px 7px;font-size:0.78rem;color:#9a8a5a;font-style:italic}',
     '.cp-btn.cp-end{background:#4a2020;border-color:#6a3030;color:#f0b8b8}',
     '.cp-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px}',

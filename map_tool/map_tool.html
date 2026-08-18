@@ -2739,6 +2739,11 @@ function renderTokenPickerList(q) {
   q = (q || '').toLowerCase().trim();
   const placed = new Set(mapTokens().map(t => (poolToken(t.poolId) || {}).npcId).filter(Boolean));
   list.innerHTML = '';
+  // Two sections with headings. A monster that has already been spawned appears as a
+  // SHEET up top and its TEMPLATE further down - same name, different meaning (place
+  // this creature / create another one). Without the headings that reads as a duplicate.
+  const sheetMatches = _tkpSheets.sheets.filter(sh => !q || (sh.name || '').toLowerCase().includes(q));
+  if (sheetMatches.length) list.insertAdjacentHTML('beforeend', '<div class="tkp-group">Existing creatures</div>');
   _tkpSheets.sheets
     .filter(sh => !q || (sh.name || '').toLowerCase().includes(q))
     .slice(0, 200)
@@ -2756,8 +2761,9 @@ function renderTokenPickerList(q) {
   // Monster templates come after the sheets, so existing creatures always win the
   // top of the list. A template whose sheet is already spawned still shows: the
   // DM may well want a second wolf.
-  (_tkpSheets.templates || [])
-    .filter(t => !q || (t.name || '').toLowerCase().includes(q))
+  const tplMatches = (_tkpSheets.templates || []).filter(t => !q || (t.name || '').toLowerCase().includes(q));
+  if (tplMatches.length) list.insertAdjacentHTML('beforeend', '<div class="tkp-group">Monster library — creates a new creature</div>');
+  tplMatches
     .slice(0, 200)
     .forEach(t => {
       const item = document.createElement('div');
