@@ -406,10 +406,22 @@
     renderAttacks();
   }
 
+  /* Which creature's attacks are expanded in the DM's list. Only one at a time:
+     opening a row closes the others, so the panel stays short enough to use at
+     the table. Remembered across re-renders (the panel rebuilds on every combat
+     update) but deliberately not persisted — it is a per-moment focus. */
+  let _atkOpenFor = '';
+
   function renderAttacks() {
     const box = document.getElementById('cp-atk-list');
     const title = document.getElementById('cp-atk-title');
     if (!box) return;
+
+    /* The DM sees EVERY non-player combatant as a collapsed row, so any NPC or
+       monster is one click away regardless of whose turn it is. Players keep the
+       single-subject view: they only ever act as their own character. */
+    if (IS_DM) { renderAttacksDM(box, title); return; }
+
     const subj = attacksSubject();
     if (title) title.textContent = subj ? subj.name : 'Attacks';
     // Load this subject's usage window on demand (re-renders when it arrives).
@@ -417,9 +429,68 @@
     box.innerHTML = '';
     const usable = subj ? (subj.attacks || []).filter(a => !a.disabled) : [];
     if (!usable.length) {
-      box.innerHTML = '<div class="cp-empty">' + (subj ? 'No attacks available.' : (IS_DM ? 'No active monster this turn.' : 'Your attacks appear here in combat.')) + '</div>';
+      box.innerHTML = '<div class="cp-empty">' + (subj ? 'No attacks available.' : 'Your attacks appear here in combat.') + '</div>';
       return;
     }
+    renderAttackCards(box, subj, usable);
+  }
+
+  /* DM view: one collapsible row per NPC/monster in the initiative order.
+     Rows start closed; clicking one opens it and closes the rest. */
+  function renderAttacksDM(box, title) {
+    if (title) title.textContent = 'Attacks';
+    box.innerHTML = '';
+
+    const foes = state.combatants.filter(c => !c.isPlayer);
+    if (!foes.length) {
+      box.innerHTML = '<div class="cp-empty">No NPCs or monsters in the initiative order.</div>';
+      return;
+    }
+
+    // Keep the open row valid if that creature left the fight.
+    if (_atkOpenFor && !foes.some(c => slug(c.npcId) === _atkOpenFor)) _atkOpenFor = '';
+
+    foes.forEach(c => {
+      const id = slug(c.npcId);
+      const open = _atkOpenFor === id;
+      const usable = (c.attacks || []).filter(a => !a.disabled);
+      const isActive = state.active && state.combatants[state.activeIdx] === c;
+
+      const row = document.createElement('div');
+      row.className = 'cp-atk-row' + (open ? ' cp-atk-open' : '') + (isActive ? ' cp-atk-turn' : '');
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'cp-atk-rowhead';
+      head.innerHTML =
+        '<span class="cp-atk-caret">' + (open ? '▾' : '▸') + '</span>' +
+        '<span class="cp-atk-rowname"></span>' +
+        '<span class="cp-atk-count">' + usable.length + '</span>';
+      head.querySelector('.cp-atk-rowname').textContent = c.name;
+      if (isActive) head.title = 'Acting now';
+      head.addEventListener('click', () => {
+        // Toggle: opening this one closes whichever was open.
+        _atkOpenFor = open ? '' : id;
+        // The usage window is per-creature, so fetch it when a row opens.
+        if (!open && id && _atkUsageFor !== id) loadAtkUsage(id);
+        renderAttacks();
+      });
+      row.appendChild(head);
+
+      if (open) {
+        const body = document.createElement('div');
+        body.className = 'cp-atk-rowbody';
+        if (!usable.length) body.innerHTML = '<div class="cp-empty">No attacks available.</div>';
+        else renderAttackCards(body, c, usable);
+        row.appendChild(body);
+      }
+      box.appendChild(row);
+    });
+  }
+
+  // Build the ranked attack cards for one creature into `box`. Shared by the DM's
+  // expanded rows and the player's single-subject view.
+  function renderAttackCards(box, subj, usable) {
     const who = subj.name;
     const npcId = subj.npcId ? slug(subj.npcId) : '';
 
@@ -619,6 +690,22 @@
     '.cp-row.cp-active .cp-name{color:#fff6d8}',
     '.cp-hp{font-size:.66rem;color:#9a8a5a;font-variant-numeric:tabular-nums;white-space:nowrap}.cp-hp.cp-hp-zero{color:#d08070}',
     '.cp-remove{background:none;border:none;color:#8a6a4a;cursor:url(\'/art/link.cur\'), pointer;font-size:.85rem;line-height:1;opacity:.6;padding:0 2px}.cp-remove:hover{opacity:1;color:#d08070}',
+    // DM attacks panel: one collapsible row per NPC/monster, closed by default.
+    '.cp-atk-row{border:1px solid #34220f;border-radius:4px;background:#1a1108;overflow:hidden}',
+    '.cp-atk-row+.cp-atk-row{margin-top:4px}',
+    // The creature acting right now gets the same gold edge the initiative row uses.
+    '.cp-atk-row.cp-atk-turn{border-left:3px solid #ffd23a}',
+    '.cp-atk-rowhead{width:100%;display:flex;align-items:center;gap:6px;background:none;border:none;' +
+      'padding:6px 8px;cursor:url(\'/art/link.cur\'), pointer;font-family:Cinzel,serif;font-size:.72rem;' +
+      'color:#e8c9a0;text-align:left}',
+    '.cp-atk-rowhead:hover{background:#241708}',
+    '.cp-atk-row.cp-atk-open .cp-atk-rowhead{background:#241708;border-bottom:1px solid #34220f}',
+    '.cp-atk-caret{color:#a07850;font-size:.7rem;flex-shrink:0;width:10px}',
+    '.cp-atk-rowname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    // Attack count, so a creature with nothing to roll is obvious while closed.
+    '.cp-atk-count{font-family:Crimson Pro,serif;font-size:.62rem;color:#8a6a4a;background:#2a1c0e;' +
+      'border-radius:8px;padding:0 6px;flex-shrink:0}',
+    '.cp-atk-rowbody{padding:6px;display:flex;flex-direction:column;gap:6px}',
     // attacks panel cards
     '.cp-atk-card{background:#22160d;border:1px solid #34220f;border-left:3px solid #7a4a2a;border-radius:4px;padding:6px 8px}',
     '.cp-atk-card.cp-atk-weapon{border-left-color:#b06a2a}.cp-atk-card.cp-atk-trait{border-left-color:#8a5ac8}.cp-atk-card.cp-atk-spell{border-left-color:#3a6ad0}',
