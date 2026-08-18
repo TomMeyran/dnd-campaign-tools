@@ -585,6 +585,44 @@ input.npc-edit-field { height: 1.7em; }
   background-position: center;
   background-repeat: no-repeat;
 }
+
+/* ── MAP ZOOM ──────────────────────────────────────────────────────────────
+   The viewport clips and scrolls; .map-zoom-inner is the element that scales.
+   Zooming a wrapper rather than the frame means markers, tokens and the hex
+   grid scale with the map automatically — they are positioned as a percentage
+   of the frame, so their maths is untouched. */
+.map-viewport {
+  position: relative;
+  overflow: auto;
+  max-height: 78vh;
+  border-radius: 4px;
+  /* Grab-to-pan affordance once the map is bigger than the window. */
+  scrollbar-color: #6a4a10 #140f06;
+}
+.map-viewport.map-pannable { cursor: grab; }
+.map-viewport.map-panning  { cursor: grabbing; }
+.map-zoom-inner {
+  transform-origin: 0 0;   /* scroll maths stays simple: the top-left is fixed */
+  width: 100%;
+}
+.map-zoom-bar {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.35rem 0.6rem; margin-bottom: 0.35rem;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(200,110,30,0.2); border-radius: 4px;
+}
+.map-zoom-slider { flex: 1; accent-color: var(--orange, #c45a00); cursor: url('/art/link.cur'), pointer; }
+.map-zoom-pct { font-family: 'Cinzel', serif; font-size: 0.7rem; color: var(--orange2, #e06800); min-width: 40px; text-align: center; }
+.map-zoom-step, .map-zoom-reset {
+  background: rgba(200,110,30,0.12); border: 1px solid rgba(200,110,30,0.35);
+  color: var(--orange2, #e06800); font-family: 'Cinzel', serif; font-size: 0.75rem;
+  border-radius: 3px; cursor: url('/art/link.cur'), pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  transition: background 0.12s; flex-shrink: 0;
+}
+.map-zoom-step { width: 26px; height: 26px; font-size: 0.85rem; }
+.map-zoom-reset { height: 26px; padding: 0 0.6rem; }
+.map-zoom-step:hover, .map-zoom-reset:hover { background: rgba(200,110,30,0.28); }
 /* Hex Grid control popover (hover/focus, like the atlas cell-size box) */
 .hexgrid-popover {
   position: absolute; top: 100%; left: 0; margin-top: 4px; min-width: 150px;

@@ -79,7 +79,21 @@
       </div>
     </div>
     <div id="placement-banner"></div>
-    <div class="map-frame" id="mapFrame"></div>
+    <!-- Map zoom. The viewport clips and scrolls; #mapZoomInner is what actually
+         scales, so the frame, its markers, tokens and the hex grid all zoom
+         together — markers are positioned in %, so they stay on their spots. -->
+    <div class="map-zoom-bar" id="mapZoomBar">
+      <button type="button" class="map-zoom-step" id="mapZoomOut" title="Zoom out">−</button>
+      <input type="range" class="map-zoom-slider" id="mapZoomSlider" min="100" max="400" value="100" step="10">
+      <button type="button" class="map-zoom-step" id="mapZoomIn" title="Zoom in">+</button>
+      <span class="map-zoom-pct" id="mapZoomPct">100%</span>
+      <button type="button" class="map-zoom-reset" id="mapZoomReset" title="Fit the map to the window">Fit</button>
+    </div>
+    <div class="map-viewport" id="mapViewport">
+      <div class="map-zoom-inner" id="mapZoomInner">
+        <div class="map-frame" id="mapFrame"></div>
+      </div>
+    </div>
   </div>
   <div class="filter-row">
     <div class="filter-bar" id="filterBar"></div>
@@ -2375,6 +2389,112 @@ function setHexScale(px) {
   _hexSaveTimer = setTimeout(saveHexGrid, 300);   // debounce while scrubbing
 }
 
+// ─── MAP ZOOM ────────────────────────────────────────────────────────────────
+// Browser zoom scales the whole page; this scales only the map, so the sidebar
+// and controls stay put while the DM inspects a corner of a large map.
+//
+// HOW: #mapZoomInner wraps the frame and is the only thing transformed. Markers,
+// tokens and the hex grid are positioned as a PERCENTAGE of the frame, so they
+// scale with it for free — no per-element maths, and nothing to keep in sync.
+// The viewport clips and scrolls, and can be dragged to pan once zoomed in.
+let mapZoom = 100;                       // percent; 100 = fit to the column
+const MAP_ZOOM_MIN = 100, MAP_ZOOM_MAX = 400, MAP_ZOOM_STEP = 10;
+
+function applyMapZoom(opts) {
+  const inner = document.getElementById('mapZoomInner');
+  const vp    = document.getElementById('mapViewport');
+  if (!inner || !vp) return;
+  const scale = mapZoom / 100;
+  inner.style.transform = 'scale(' + scale + ')';
+  // The transform doesn't affect layout, so the wrapper must be widened by hand
+  // or the viewport won't know there is anything to scroll to.
+  inner.style.width  = (100 * scale) + '%';
+  const frame = document.getElementById('mapFrame');
+  if (frame) inner.style.height = (frame.offsetHeight * scale) + 'px';
+
+  const pct = document.getElementById('mapZoomPct');
+  if (pct) pct.textContent = mapZoom + '%';
+  const slider = document.getElementById('mapZoomSlider');
+  if (slider && document.activeElement !== slider) slider.value = mapZoom;
+  vp.classList.toggle('map-pannable', mapZoom > 100);
+
+  // The hex grid is drawn in SCREEN pixels against the image box, so it must be
+  // re-anchored whenever the displayed size changes (see hexCellPx).
+  if (!(opts && opts.skipGrid) && typeof applyHexGrid === 'function') applyHexGrid();
+}
+
+// Zoom about the centre of what the DM is currently looking at, rather than the
+// top-left — otherwise zooming in walks the view off toward the corner.
+function setMapZoom(next, focus) {
+  const vp = document.getElementById('mapViewport');
+  const clamped = Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, Math.round(next)));
+  if (clamped === mapZoom) return;
+  let ax = 0.5, ay = 0.5, sw = 0, sh = 0;
+  if (vp) {
+    sw = vp.scrollWidth || 1; sh = vp.scrollHeight || 1;
+    // Fraction of the content currently at the centre of the viewport.
+    ax = (vp.scrollLeft + vp.clientWidth  / 2) / sw;
+    ay = (vp.scrollTop  + vp.clientHeight / 2) / sh;
+    if (focus) { ax = focus.x; ay = focus.y; }
+  }
+  mapZoom = clamped;
+  applyMapZoom();
+  if (vp) {
+    // Put that same fraction back under the centre after the resize.
+    vp.scrollLeft = ax * vp.scrollWidth  - vp.clientWidth  / 2;
+    vp.scrollTop  = ay * vp.scrollHeight - vp.clientHeight / 2;
+  }
+}
+
+function wireMapZoom() {
+  const slider = document.getElementById('mapZoomSlider');
+  const vp     = document.getElementById('mapViewport');
+  if (!slider || slider._wired) return;
+  slider._wired = true;
+
+  slider.addEventListener('input', e => setMapZoom(Number(e.target.value)));
+  document.getElementById('mapZoomIn').addEventListener('click',  () => setMapZoom(mapZoom + MAP_ZOOM_STEP));
+  document.getElementById('mapZoomOut').addEventListener('click', () => setMapZoom(mapZoom - MAP_ZOOM_STEP));
+  document.getElementById('mapZoomReset').addEventListener('click', () => {
+    setMapZoom(100);
+    if (vp) { vp.scrollLeft = 0; vp.scrollTop = 0; }
+  });
+
+  // Ctrl/⌘ + wheel zooms toward the pointer, the convention every map app uses.
+  // Without the modifier the wheel scrolls the page as normal.
+  vp.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const r = vp.getBoundingClientRect();
+    const focus = {
+      x: (vp.scrollLeft + (e.clientX - r.left)) / (vp.scrollWidth  || 1),
+      y: (vp.scrollTop  + (e.clientY - r.top))  / (vp.scrollHeight || 1)
+    };
+    setMapZoom(mapZoom + (e.deltaY < 0 ? MAP_ZOOM_STEP : -MAP_ZOOM_STEP), focus);
+  }, { passive: false });
+
+  // Drag to pan when zoomed in. Ignores drags that start on a marker or token so
+  // the DM can still reposition them.
+  let panning = false, sx = 0, sy = 0, sl = 0, st = 0;
+  vp.addEventListener('pointerdown', e => {
+    if (mapZoom <= 100 || e.button !== 0) return;
+    if (e.target.closest('.map-token, .map-marker, #map-party-marker, .house-marker, .loc-marker')) return;
+    panning = true; sx = e.clientX; sy = e.clientY; sl = vp.scrollLeft; st = vp.scrollTop;
+    vp.classList.add('map-panning');
+    vp.setPointerCapture(e.pointerId);
+  });
+  vp.addEventListener('pointermove', e => {
+    if (!panning) return;
+    vp.scrollLeft = sl - (e.clientX - sx);
+    vp.scrollTop  = st - (e.clientY - sy);
+  });
+  const endPan = () => { panning = false; vp.classList.remove('map-panning'); };
+  vp.addEventListener('pointerup', endPan);
+  vp.addEventListener('pointercancel', endPan);
+
+  applyMapZoom({ skipGrid: true });
+}
+
 function placeParty() {
   LOC_MAP['__party__'] = { x: 50, y: 50 };
   renderPartyMarker();
@@ -2433,6 +2553,10 @@ function ensureFrameResizeObserver() {
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
+      // The frame's height comes from its aspect-ratio, which only settles once
+      // the image has loaded — so this is also where the zoom wrapper learns how
+      // tall it needs to be. skipGrid avoids calling applyHexGrid twice.
+      if (typeof applyMapZoom === 'function') applyMapZoom({ skipGrid: true });
       if (typeof applyHexGrid === 'function') applyHexGrid();   // re-anchors grid + tokens
       else renderTokens();
     });
@@ -2781,6 +2905,7 @@ function build() {
   document.getElementById('mapEditBtn').addEventListener('click',   () => toggleMapEditMode());
   document.getElementById('hexGridBtn').addEventListener('click',   () => toggleHexGrid());
   document.getElementById('hexGridScale').addEventListener('input', e => setHexScale(e.target.value));
+  wireMapZoom();
   document.getElementById('mapSwitchBtn').addEventListener('click', e => {
     e.stopPropagation();
     const dd = document.getElementById('mapSwitchDropdown');
