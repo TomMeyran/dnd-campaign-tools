@@ -257,13 +257,42 @@
       '<div class="dr-panel-inner">' +
       '  <div class="dr-panel-head"><span>Dice Log</span><button id="dr-clear" title="Clear (local view)">clear</button></div>' +
       '  <div class="dr-list" id="dr-list"></div>' +
+      // The panel holds the recent tail; the DB keeps the full retention window.
+      '  <button id="dr-older" title="Load the rest of the saved history">↑ older rolls</button>' +
       '</div>';
     document.body.appendChild(panelEl);
     listEl = document.getElementById('dr-list');
     document.getElementById('dr-handle').addEventListener('click', function () {
       panelEl.classList.toggle('dr-collapsed');
     });
-    document.getElementById('dr-clear').addEventListener('click', function () { if (listEl) listEl.innerHTML = ''; });
+    document.getElementById('dr-clear').addEventListener('click', function () {
+      if (listEl) listEl.innerHTML = '';
+      var ob = document.getElementById('dr-older');
+      if (ob) { ob.style.display = ''; ob.disabled = false; ob.textContent = '↑ older rolls'; }
+    });
+    document.getElementById('dr-older').addEventListener('click', loadFullHistory);
+  }
+
+  // Pull everything still inside the server's retention window (2 weeks). renderEntry
+  // dedupes by id, so the rolls already on screen aren't duplicated - only older ones
+  // are added, below what's already there.
+  function loadFullHistory() {
+    var btn = document.getElementById('dr-older');
+    if (btn) { btn.disabled = true; btn.textContent = 'loading…'; }
+    return fetch('/api/rolls?all=1', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var before = listEl ? listEl.children.length : 0;
+        (d.rolls || []).forEach(function (e) { renderEntry(e, false); });
+        var added = (listEl ? listEl.children.length : 0) - before;
+        if (btn) {
+          if (added > 0) { btn.disabled = false; btn.textContent = '↑ older rolls'; }
+          else { btn.textContent = 'nothing older kept'; btn.disabled = true; }
+        }
+      })
+      .catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = '↑ older rolls'; }
+      });
   }
 
   // ── sync with the server (history + live SSE + a polling fallback) ─────────
@@ -332,7 +361,12 @@
     '.dr-panel-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#0e0a04;color:#e8c96a;font-family:Cinzel,serif;font-size:.8rem;letter-spacing:.06em;border-bottom:1px solid #3a2a0a}',
     '#dr-clear{background:none;border:1px solid #3a2a0a;color:#8a6a30;border-radius:3px;font-size:.6rem;padding:2px 7px;cursor:url(\'/art/link.cur\'), pointer;letter-spacing:.05em}',
     '#dr-clear:hover{color:#e8c96a;border-color:#6a4a10}',
-    '.dr-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:5px}',
+    // See .cp-list in combat-panel.js: min-height:0 is required for a flex child to scroll
+    // inside a max-height flex column, otherwise the list overflows and the top is cut off.
+    '.dr-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;padding:6px;display:flex;flex-direction:column;gap:5px}',
+    '#dr-older{flex:0 0 auto;background:#12100a;border:none;border-top:1px solid #3a2a0a;color:#9a8a5a;font-family:inherit;font-size:.7rem;padding:6px;cursor:pointer;letter-spacing:.04em}',
+    '#dr-older:hover:not(:disabled){background:#1e1a10;color:#c8a04a}',
+    '#dr-older:disabled{cursor:default;opacity:.6}',
     '.dr-entry{background:#1c1509;border:1px solid #2e2410;border-left:3px solid #6a5a2a;border-radius:4px;padding:5px 8px}',
     // Advantage → green, disadvantage → red: a thicker coloured rail + a tinted background so an
     // adv/dis roll reads as green/red at a glance (matching the green/red on the roll trigger).

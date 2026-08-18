@@ -94,6 +94,20 @@ async function openDb() {
   // sheet's monster_data — templates are never live-linked, so editing a template does not
   // retroactively change monsters already created from it.
   //   source: 'srd' for the seeded open-license blocks, 'custom' for ones saved from a sheet.
+  // Dice-roll history. Kept in the DB (not just the in-memory ring buffer) so the log
+  // survives a server restart; pruned to ROLL_RETENTION_DAYS on startup and on each write.
+  db.run(`CREATE TABLE IF NOT EXISTS roll_log (
+    id      TEXT PRIMARY KEY,
+    ts      INTEGER NOT NULL DEFAULT 0,
+    who     TEXT NOT NULL DEFAULT '',
+    action  TEXT NOT NULL DEFAULT '',
+    mode    TEXT NOT NULL DEFAULT 'normal',
+    total   TEXT NOT NULL DEFAULT '',
+    detail  TEXT NOT NULL DEFAULT '',
+    extra   TEXT,
+    hidden  INTEGER NOT NULL DEFAULT 0
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS idx_roll_log_ts ON roll_log (ts)');
   db.run(`CREATE TABLE IF NOT EXISTS monster_templates (
     template_id TEXT PRIMARY KEY,
     name        TEXT NOT NULL DEFAULT '',
@@ -3669,9 +3683,39 @@ app.post('/api/db/table/:table/delete', dmOnly, (req, res) => {
 //  SHARED DICE ROLL LOG 
 // A small in-memory ring buffer of recent rolls, streamed over SSE so the dice
 // log panel shows the same history live in every open tool (NPC + map tools).
-const rollLog = [];            // newest last
-const ROLL_LOG_MAX = 200;
+const rollLog = [];            // newest last — the in-memory view served to panels
+const ROLL_LOG_MAX = 200;      // how many the panels get; the DB keeps the full 2 weeks
+const ROLL_RETENTION_DAYS = 14;
 let _rollSeq = 0;
+
+// Drop anything older than the retention window. Called on startup and after each new
+// roll, so the table can't grow without bound across a long campaign.
+function pruneRollLog() {
+  const cutoff = Date.now() - ROLL_RETENTION_DAYS * 86400000;
+  try { dbWrite('DELETE FROM roll_log WHERE ts < ?', [cutoff]); } catch (e) {}
+  return cutoff;
+}
+
+// Restore the log from the DB at boot so a restart doesn't wipe the history.
+// Only the most recent ROLL_LOG_MAX are held in memory; older-but-still-retained
+// rolls stay in the table and are reachable through /api/rolls?all=1.
+function loadRollLog() {
+  const cutoff = pruneRollLog();
+  try {
+    const rows = dbGetAll(
+      'SELECT * FROM roll_log WHERE ts >= ? ORDER BY ts DESC LIMIT ?',
+      [cutoff, ROLL_LOG_MAX]
+    );
+    rollLog.length = 0;
+    // Stored newest-first; the buffer is oldest-first, so reverse.
+    rows.reverse().forEach(r => rollLog.push({
+      id: r.id, ts: r.ts, who: r.who, action: r.action, mode: r.mode,
+      // total is stored as TEXT to survive non-numeric rolls; restore numbers as numbers.
+      total: (r.total !== '' && !isNaN(Number(r.total))) ? Number(r.total) : r.total,
+      detail: r.detail, extra: r.extra, hidden: !!r.hidden
+    }));
+  } catch (e) { console.error('[rolls] could not restore log:', e.message); }
+}
 
 function broadcastRoll(entry) {
   // The roll log rides the main per-tab streams (no separate roll SSE connection).
@@ -3684,7 +3728,19 @@ function broadcastRoll(entry) {
 // never receive hidden rolls (they're stripped from the history for non-DM requests).
 app.get('/api/rolls', (req, res) => {
   const dm = isDM(req);
-  res.json({ rolls: dm ? rollLog : rollLog.filter(e => !e.hidden) });
+  // ?all=1 reads the full retained window (2 weeks) straight from the DB rather than
+  // the in-memory tail, for scrolling back through older rolls.
+  if (req.query.all) {
+    const cutoff = Date.now() - ROLL_RETENTION_DAYS * 86400000;
+    const rows = dbGetAll('SELECT * FROM roll_log WHERE ts >= ? ORDER BY ts ASC', [cutoff]);
+    const all = rows.map(r => ({
+      id: r.id, ts: r.ts, who: r.who, action: r.action, mode: r.mode,
+      total: (r.total !== '' && !isNaN(Number(r.total))) ? Number(r.total) : r.total,
+      detail: r.detail, extra: r.extra, hidden: !!r.hidden
+    }));
+    return res.json({ rolls: dm ? all : all.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS });
+  }
+  res.json({ rolls: dm ? rollLog : rollLog.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS });
 });
 
 // Record a completed roll and fan it out. DM or a player may roll; a hidden roll
@@ -3705,6 +3761,16 @@ app.post('/api/roll', dmOrPlayer, (req, res) => {
   };
   rollLog.push(entry);
   if (rollLog.length > ROLL_LOG_MAX) rollLog.shift();
+  // Persist before broadcasting, so a roll that reached a panel is always in the DB.
+  try {
+    dbWrite(
+      'INSERT OR REPLACE INTO roll_log (id,ts,who,action,mode,total,detail,extra,hidden) VALUES (?,?,?,?,?,?,?,?,?)',
+      [entry.id, entry.ts, entry.who, entry.action, entry.mode,
+       entry.total == null ? '' : String(entry.total), entry.detail, entry.extra, entry.hidden ? 1 : 0]
+    );
+    flush();
+    if (Math.random() < 0.02) pruneRollLog();   // amortised cleanup; no timer needed
+  } catch (e) { console.error('[rolls] save failed:', e.message); }
   broadcastRoll(entry);
   res.json({ ok: true, entry });
 });
@@ -4243,6 +4309,7 @@ module.exports = { mapDdbCharacter };
 if (require.main === module)
 openDb().then(() => {
   loadCombatFromDb();   // restore an in-progress encounter across restarts
+  loadRollLog();        // restore the dice-roll history (pruned to the retention window)
   const httpServer = app.listen(PORT, () => {
     logLine(`server started  pid ${process.pid}, port ${PORT}`);
     console.log(`\n  1. DM map tool  -- http://localhost:${PORT}`);

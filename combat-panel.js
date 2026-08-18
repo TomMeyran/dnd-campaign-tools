@@ -871,7 +871,10 @@
     '.cp-add-group{font-size:0.62rem;text-transform:uppercase;letter-spacing:0.08em;color:#9a8a5a;padding:8px 7px 3px;border-bottom:1px solid #3a2c12;margin-bottom:3px}',
     '.cp-add-hint{padding:6px 7px;font-size:0.78rem;color:#9a8a5a;font-style:italic}',
     '.cp-btn.cp-end{background:#4a2020;border-color:#6a3030;color:#f0b8b8}',
-    '.cp-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px}',
+    // min-height:0 is what actually makes this scroll. .cp-inner is a max-height flex
+    // column; without it a flex item keeps min-height:auto and refuses to shrink below its
+    // content, so a long list overflowed the panel (top rows cut off) instead of scrolling.
+    '.cp-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;padding:6px;display:flex;flex-direction:column;gap:4px}',
     '.cp-empty{color:#8a7040;font-size:.72rem;font-style:italic;padding:12px 6px;text-align:center}',
     '.cp-row{display:flex;align-items:center;gap:8px;background:#1c1509;border:1px solid #2e2410;border-left:3px solid #6a5a2a;border-radius:4px;padding:5px 8px}',
     '.cp-row.cp-active{background:linear-gradient(90deg,rgba(200,160,40,.32),rgba(120,90,20,.14));border-left-color:#ffd23a;box-shadow:0 0 0 1px rgba(255,210,58,.35) inset}',
