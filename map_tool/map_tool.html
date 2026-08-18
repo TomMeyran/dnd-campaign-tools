@@ -2796,14 +2796,24 @@ function placeTokenFromTemplate(t, item) {
     .then(r => r.json())
     .then(d => {
       if (!d || !d.npcId) throw new Error((d && d.error) || 'Spawn failed');
-      placeTokenFromSheet({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster' });
+      // t.size carries the template's size category so the token gets the right footprint.
+      placeTokenFromSheet({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster', size: t.size });
       // Keep the picker's own copy current so a second drop sees the new sheet.
-      _tkpSheets.sheets.push({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster' });
+      _tkpSheets.sheets.push({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster', size: t.size });
     })
     .catch(err => {
       item.classList.remove('tkp-busy');
       alert('Could not add that monster: ' + (err.message || err));
     });
+}
+
+// How many hexes across a creature's token is, from its D&D size category.
+// Tiny/Small/Medium all occupy a single hex; each larger category is one step up
+// (Large 2, Huge 3, Gargantuan 4), matching how 5e scales creature footprints.
+const SIZE_HEXES = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+function sizeToHexes(size) {
+  const k = String(size || '').trim().toLowerCase();
+  return SIZE_HEXES[k] || 1;   // unknown or blank size → 1 hex
 }
 
 // Create the pool token for this sheet (if new) + drop an instance at the map centre.
@@ -2815,22 +2825,119 @@ function placeTokenFromSheet(sh) {
   if (!pt) {
     pt = {
       id: 'tok_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      npcId: sh.npcId, name: sh.name || 'Token', image: sh.image || '', defaultSizeHexes: 1
+      npcId: sh.npcId, name: sh.name || 'Token', image: sh.image || '',
+      defaultSizeHexes: sizeToHexes(sh.size)
     };
     tokenPool.push(pt);
     saveTokenPool();   // persist the new pool token globally
+  } else if (sh.size) {
+    // Pool token predates this sheet knowing its size (or the creature's size changed) —
+    // refresh it so the footprint is right from now on. Instances already on a map keep
+    // whatever size they were given; only new placements pick this up.
+    const want = sizeToHexes(sh.size);
+    if (pt.defaultSizeHexes !== want) { pt.defaultSizeHexes = want; saveTokenPool(); }
   }
-  // Place (or re-centre) an instance on the CURRENT map at its centre cell.
-  // Use the IMAGE box centre (hex coords are image-box-relative), not the frame centre.
-  const box = mapImageBox() || (function(){ const r = document.getElementById('mapFrame').getBoundingClientRect(); return { w: r.width, h: r.height }; })();
-  const cell = pixelToHex(box.w / 2, box.h / 2);
+  closeTokenPicker();
+  // Hand the token to the cursor rather than dropping it at the map centre: the DM
+  // almost always wants it somewhere specific, and centre-then-drag is two steps.
+  beginTokenPlacement(pt);
+}
+
+// ── placing a freshly-added token by mouse ──────────────────────────────────
+// A ghost token follows the cursor over the map; click drops it on that hex,
+// Escape or right-click cancels. The instance isn't created until the click, so a
+// cancelled placement leaves no trace on the map.
+let _placing = null;   // { pt, ghost }
+function beginTokenPlacement(pt) {
+  cancelTokenPlacement();
+  const frame = document.getElementById('mapFrame');
+  if (!frame) return;
+
+  const ghost = document.createElement('div');
+  ghost.className = 'map-token token-ghost';
+  ghost.innerHTML =
+    '<div class="map-token-hex">' +
+    (pt.image
+      ? `<img class="map-token-img" src="${pt.image.replace(/"/g, '&quot;')}" alt="" draggable="false">`
+      : `<div class="map-token-img map-token-noimg">${escHtml((pt.name || '?').charAt(0))}</div>`) +
+    '</div>' +
+    `<div class="map-token-name">${escHtml(pt.name || '')}</div>`;
+  frame.appendChild(ghost);
+  sizeTokenEl(ghost, pt.defaultSizeHexes || 1);
+
+  _placing = { pt, ghost };
+  document.body.classList.add('placing-token');
+  showPlacingHint(pt.name || 'token');
+
+  window.addEventListener('pointermove', _onPlaceMove, true);
+  window.addEventListener('pointerdown', _onPlaceDown, true);
+  window.addEventListener('keydown', _onPlaceKey, true);
+}
+
+// Snap the ghost to the hex under the pointer. Coordinates mirror the drag handler:
+// screen → frame → divide out the map zoom → image-box-relative, which is the space
+// hex coords live in.
+function _placeCellAt(clientX, clientY) {
+  const frame = document.getElementById('mapFrame');
+  const rect = frame.getBoundingClientRect();
+  const box = mapImageBox() || { left: 0, top: 0 };
+  const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+  const px = (clientX - rect.left) / z - box.left;
+  const py = (clientY - rect.top)  / z - box.top;
+  return pixelToHex(px, py);
+}
+
+function _onPlaceMove(ev) {
+  if (!_placing) return;
+  const cell = _placeCellAt(ev.clientX, ev.clientY);
+  const pct = hexToPct(cell.q, cell.r);
+  _placing.ghost.style.left = pct.x + '%';
+  _placing.ghost.style.top  = pct.y + '%';
+}
+
+function _onPlaceDown(ev) {
+  if (!_placing) return;
+  // Right-click (or any non-primary button) cancels instead of placing.
+  if (ev.button !== 0) { ev.preventDefault(); ev.stopPropagation(); cancelTokenPlacement(); return; }
+  const frame = document.getElementById('mapFrame');
+  if (!frame || !frame.contains(ev.target) && ev.target !== _placing.ghost) {
+    // Clicked off the map — treat as cancel rather than dropping somewhere unseen.
+    cancelTokenPlacement();
+    return;
+  }
+  ev.preventDefault(); ev.stopPropagation();
+  const pt = _placing.pt;
+  const cell = _placeCellAt(ev.clientX, ev.clientY);
   const tokens = mapTokens();
   let inst = tokens.find(t => t.poolId === pt.id);
   if (!inst) { inst = { poolId: pt.id, q: cell.q, r: cell.r, sizeHexes: pt.defaultSizeHexes || 1 }; tokens.push(inst); }
   else { inst.q = cell.q; inst.r = cell.r; }
+  cancelTokenPlacement();
   saveLocMap();      // persist + broadcast the instance on this map
   renderTokens();
-  closeTokenPicker();
+}
+
+function _onPlaceKey(ev) { if (ev.key === 'Escape') cancelTokenPlacement(); }
+
+function cancelTokenPlacement() {
+  if (_placing) { if (_placing.ghost) _placing.ghost.remove(); _placing = null; }
+  document.body.classList.remove('placing-token');
+  hidePlacingHint();
+  window.removeEventListener('pointermove', _onPlaceMove, true);
+  window.removeEventListener('pointerdown', _onPlaceDown, true);
+  window.removeEventListener('keydown', _onPlaceKey, true);
+}
+
+function showPlacingHint(name) {
+  hidePlacingHint();
+  const h = document.createElement('div');
+  h.id = 'placingHint';
+  h.textContent = `Click to place ${name} · Esc to cancel`;
+  document.body.appendChild(h);
+}
+function hidePlacingHint() {
+  const h = document.getElementById('placingHint');
+  if (h) h.remove();
 }
 
 function saveTokenPool() {

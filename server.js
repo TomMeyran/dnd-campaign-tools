@@ -1837,8 +1837,15 @@ function saveNpcSheet(npcId, data) {
 }
 
 function listNpcSheets() {
-  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party FROM npc_sheets ORDER BY name')
-    .map(r => ({ npcId: r.npc_id, name: r.name, type: r.type, image: r.image, location: r.location || '', premises: r.premises || '', inParty: !!r.in_party }));
+  // monster_data comes along so callers know the creature's SIZE category (the map tool
+  // scales a token's footprint from it). Only that one field is lifted out — the rest of
+  // the stat block stays out of this list, which is meant to be lightweight.
+  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party, monster_data FROM npc_sheets ORDER BY name')
+    .map(r => ({
+      npcId: r.npc_id, name: r.name, type: r.type, image: r.image,
+      location: r.location || '', premises: r.premises || '', inParty: !!r.in_party,
+      size: (safeJson(r.monster_data, {}) || {}).size || ''
+    }));
 }
 
 // Merge NPC sheets that have a location into the town content so they appear in the map tool.
