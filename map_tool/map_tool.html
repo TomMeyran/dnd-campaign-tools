@@ -2717,9 +2717,16 @@ function openTokenPicker() {
   document.getElementById('tkpSearch').value = '';
   Promise.all([
     fetch('/api/npc-sheets').then(r => r.json()).catch(() => ({ sheets: [] })),
-    fetch('/api/players').then(r => r.json()).catch(() => ({ players: [] }))
-  ]).then(([s, p]) => {
-    _tkpSheets = { sheets: (s.sheets || []), players: (p.players || []) };
+    fetch('/api/players').then(r => r.json()).catch(() => ({ players: [] })),
+    // Monster templates too, so a monster can be dropped on the map without
+    // first creating its sheet by hand in the NPC tool.
+    fetch('/api/monster-templates').then(r => r.json()).catch(() => ({ templates: [] }))
+  ]).then(([s, p, m]) => {
+    _tkpSheets = {
+      sheets: (s.sheets || []),
+      players: (p.players || []),
+      templates: (m.templates || [])
+    };
     renderTokenPickerList('');
   });
   setTimeout(() => document.getElementById('tkpSearch').focus(), 40);
@@ -2746,7 +2753,51 @@ function renderTokenPickerList(q) {
       item.addEventListener('click', () => placeTokenFromSheet(sh));
       list.appendChild(item);
     });
-  if (!list.children.length) list.innerHTML = '<div class="tkp-hint">No matching sheet.</div>';
+  // Monster templates come after the sheets, so existing creatures always win the
+  // top of the list. A template whose sheet is already spawned still shows: the
+  // DM may well want a second wolf.
+  (_tkpSheets.templates || [])
+    .filter(t => !q || (t.name || '').toLowerCase().includes(q))
+    .slice(0, 200)
+    .forEach(t => {
+      const item = document.createElement('div');
+      item.className = 'tkp-item tkp-template';
+      const cr = (t.cr === '' || t.cr == null) ? '' : ' · CR ' + escHtml(String(t.cr));
+      item.innerHTML =
+        (t.image ? `<img src="${String(t.image).replace(/"/g, '&quot;')}" alt="">` : `<div class="tkp-noimg">${escHtml((t.name || '?').charAt(0))}</div>`) +
+        `<div><div class="tkp-item-name">${escHtml(t.name || '(unnamed)')}</div>` +
+        `<div class="tkp-item-sub">Monster template${cr}</div></div>` +
+        `<div class="tkp-new">new</div>`;
+      item.addEventListener('click', () => placeTokenFromTemplate(t, item));
+      list.appendChild(item);
+    });
+  if (!list.children.length) list.innerHTML = '<div class="tkp-hint">No matching sheet or monster.</div>';
+}
+
+// Picking a monster TEMPLATE spawns a real sheet first (same endpoint the NPC tool
+// uses, so the monster is auto-numbered - Wolf, Wolf 2, Wolf 3 - and gets its own
+// HP and portrait), then drops a token for that new sheet. From then on it is an
+// ordinary creature token; nothing about it stays template-flavoured.
+function placeTokenFromTemplate(t, item) {
+  if (item.classList.contains('tkp-busy')) return;   // double-click would spawn twice
+  item.classList.add('tkp-busy');
+  fetch(`/api/monster-templates/${encodeURIComponent(t.templateId)}/spawn`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    // Tag the new sheet with the map it was dropped on, so it is findable in the NPC tool.
+    body: JSON.stringify({ location: activeMapIndex === 0 ? `${TOWN_NAME} Map` : ((EXTRA_MAPS[activeMapIndex - 1] || {}).label || '') })
+  })
+    .then(r => r.json())
+    .then(d => {
+      if (!d || !d.npcId) throw new Error((d && d.error) || 'Spawn failed');
+      placeTokenFromSheet({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster' });
+      // Keep the picker's own copy current so a second drop sees the new sheet.
+      _tkpSheets.sheets.push({ npcId: d.npcId, name: d.name, image: t.image || '', type: 'monster' });
+    })
+    .catch(err => {
+      item.classList.remove('tkp-busy');
+      alert('Could not add that monster: ' + (err.message || err));
+    });
 }
 
 // Create the pool token for this sheet (if new) + drop an instance at the map centre.

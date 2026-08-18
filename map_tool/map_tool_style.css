@@ -1317,3 +1317,10 @@ input.npc-edit-field { height: 1.7em; }
 .migrate-map-btn:hover { background:rgba(180,130,20,0.18); border-color:var(--gold); color:var(--ink); }
 .migrate-cancel { margin-top:0.5rem; display:block; width:100%; font-family:'Cinzel',serif; font-size:0.65rem; padding:0.35rem; background:none; border:1px solid rgba(180,100,30,0.25); border-radius:3px; color:var(--ink3); cursor:url('/art/link.cur'), pointer; }
 .migrate-cancel:hover { border-color:rgba(180,100,30,0.6); color:var(--ink); }
+
+/* Monster templates in the token picker. They sit below the existing sheets and
+   carry a "new" badge, because picking one CREATES a monster rather than placing
+   an existing one. */
+.tkp-item.tkp-template .tkp-noimg { border-style: dashed; }
+.tkp-new { margin-left: auto; flex-shrink: 0; font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; color: #d8b25a; border: 1px solid #6a4a10; border-radius: 999px; padding: 1px 7px; background: #2a1e0c; }
+.tkp-item.tkp-busy { opacity: 0.5; pointer-events: none; }
