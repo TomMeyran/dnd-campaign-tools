@@ -664,6 +664,34 @@ function abilityMod(score) {
   return (m >= 0 ? '+' : '') + m;
 }
 
+/* ─── PLAYER-VIEW TABS ────────────────────────────────────────────────────────
+   A ?key= in this page's URL means "show me what this player sees", and it must
+   apply to the page's API calls too — otherwise the page renders as the player
+   while every fetch arrives as the DM, and the two disagree.
+
+   Rather than thread the key through 36 call sites, wrap fetch once: any
+   same-origin /api/ request made by THIS page inherits the key from the address
+   bar. Nothing is stored, so the key lives and dies with the tab — which is what
+   lets the DM keep several player tabs and DM tabs open side by side. */
+(function () {
+  const KEY = new URLSearchParams(location.search).get('key');
+  if (!KEY) return;
+  const _fetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      const isReq = typeof Request !== 'undefined' && input instanceof Request;
+      const raw = isReq ? input.url : String(input);
+      // Only same-origin API calls; leave external URLs untouched.
+      const u = new URL(raw, location.origin);
+      if (u.origin === location.origin && u.pathname.startsWith('/api/') && !u.searchParams.has('key')) {
+        u.searchParams.set('key', KEY);
+        return isReq ? _fetch(new Request(u.toString(), input), init) : _fetch(u.toString(), init);
+      }
+    } catch (_) { /* fall through to the original call */ }
+    return _fetch(input, init);
+  };
+})();
+
 // ─── INIT ────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
   const params = new URLSearchParams(location.search);
@@ -6293,7 +6321,11 @@ function connectSSE() {
   let _current = null;
 
   function attach() {
-    const es = new EventSource('/api/npc-events');
+    // Carry the player key on the live stream too, so a player-view tab receives
+    // that player's events rather than the DM's (EventSource bypasses the fetch
+    // wrapper above).
+    const _k = new URLSearchParams(location.search).get('key');
+    const es = new EventSource('/api/npc-events' + (_k ? '?key=' + encodeURIComponent(_k) : ''));
     _current = es;
 
     // Reconnect with exponential backoff + jitter instead of a fixed 3s retry.

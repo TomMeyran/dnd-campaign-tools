@@ -1887,22 +1887,34 @@ function isLocalRequest(req) {
   return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 }
 
+/* Who is this request?
+   ───────────────────────────────────────────────────────────────────────────
+   The rule is: THE LINK DECIDES, per request. A ?key= in the URL means "this
+   page is that player's view", full stop — even in a browser that is otherwise
+   the DM. That is what lets the DM keep several player views open in one window
+   alongside DM tabs, each tab showing exactly what that player sees.
+
+   Order matters, and it is the opposite of what one might expect:
+     1. ?forgetme      — clearing identity on this very response
+     2. ?key= in URL   — an explicit request for a player view, beats everything
+     3. DM cookie      — the browser's baseline role
+     4. pid cookie     — a real player's stored session (tunnel only)
+     5. localhost      — the machine running the server is the DM
+
+   The DM cookie sits BELOW ?key= on purpose. Checking it first meant a player
+   link opened in a DM browser silently stayed in DM view, which made the links
+   untestable and is the opposite of what the URL asked for. */
 function isDM(req) {
-  // ?forgetme is clearing the cookies on this very response, so ignore whatever
-  // the browser still sent and fall through to what this machine is by default.
   if (req._forgotten) return isLocalRequest(req);
 
-  // A browser that authenticated with the DM key (?dmkey=) is the DM anywhere,
-  // including over the tunnel. (helpers defined in the PLAYER IDENTITY block)
+  // An explicit ?key= in THIS request wins over any stored role.
+  if (req._playerPid) return false;
+
   if (req._isDmCookie || hasDmCookie(req)) return true;
 
-  // A browser carrying a PLAYER identity is that player, never the DM — even on
-  // localhost. Without this, opening a player link on the DM's own machine still
-  // resolved to the DM (the localhost check fires first), so the link could not be
-  // tested and a player sheet silently opened in DM view.
-  // On the DM's machine this only applies to a ?key= present in THIS request (a
-  // preview); no cookie is stored, so the next plain request is the DM again.
-  if (req._playerPid || verifyPid(parseCookies(req).pid)) return false;
+  // A stored player session (set only for tunnel visitors — see the identity
+  // middleware) keeps that browser a player across pages.
+  if (verifyPid(parseCookies(req).pid)) return false;
 
   return isLocalRequest(req);
 }
@@ -2267,12 +2279,13 @@ app.use((req, res, next) => {
     const p = getPlayerByToken(String(key));
     if (p) {
       req._playerPid = p.pid;
-      // On the DM's own machine a player link is a PREVIEW: adopt the identity for
-      // this request only and set no cookie, so checking what a player sees doesn't
-      // convert the DM's browser into that player for the next year. Real players
-      // reach the server over the tunnel and still get the persistent cookie they
-      // need to stay logged in.
-      if (isLocalRequest(req)) {
+      // The key identifies this REQUEST. On the DM's own machine we deliberately
+      // store nothing: the identity lives in the URL, so a player-view tab stays a
+      // player view while every other tab remains the DM. Storing a cookie here
+      // would make one player link take over the whole browser.
+      // A DM browser reaching the server over the tunnel is treated the same way,
+      // so opening a player link remotely doesn't cost the DM their own session.
+      if (isLocalRequest(req) || hasDmCookie(req)) {
         req._previewPlayer = true;
       } else {
         cookies.push(`pid=${encodeURIComponent(signPid(p.pid))}; Path=/; Max-Age=${YEAR}; SameSite=Lax; HttpOnly`);
