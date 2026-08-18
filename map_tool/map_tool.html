@@ -2427,6 +2427,46 @@ function setHexScale(px) {
   _hexSaveTimer = setTimeout(saveHexGrid, 300);   // debounce while scrubbing
 }
 
+/* ─── ROOM FOR THE DOCKED SIDE PANELS ─────────────────────────────────────────
+   The roll log / attacks / initiative panels are position:fixed on the right.
+   The map must not sit under them while they are COLLAPSED (a permanent handle
+   strip), but an OPEN panel is allowed to overlay the map — it is transient and
+   the DM is looking at it, not the map beneath.
+
+   So we reserve exactly the width of the collapsed handle and no more. That
+   width is measured from a real handle rather than hard-coded, because the
+   panels live in dice-roll.js and combat-panel.js and may not all be present.
+   Re-measured on resize and whenever a panel is toggled. */
+function reserveSidePanelGutter() {
+  // Any handle will do — they are all the same width by design (34px).
+  const handle = document.querySelector('.cp-handle, #dr-handle');
+  let gutter = 0;
+  if (handle) {
+    const w = handle.getBoundingClientRect().width;
+    if (w > 0 && w < 120) gutter = Math.round(w);   // sanity-bound: a handle, not an open panel
+  }
+  document.documentElement.style.setProperty('--side-gutter', gutter + 'px');
+  // The map's displayed width just changed, so re-anchor the zoom and hex grid.
+  if (typeof afterChromeResize === 'function') afterChromeResize();
+}
+
+function watchSidePanels() {
+  // The panels are injected by their own scripts after this runs, so poll briefly
+  // until one appears rather than guessing at load order.
+  let tries = 0;
+  const tick = () => {
+    reserveSidePanelGutter();
+    if (++tries < 20 && !document.querySelector('.cp-handle, #dr-handle')) setTimeout(tick, 250);
+  };
+  tick();
+  window.addEventListener('resize', reserveSidePanelGutter);
+  // Toggling a panel changes nothing about the handle width, but a tool appearing
+  // for the first time (e.g. the DM opening combat) does — so recheck on click.
+  document.addEventListener('click', e => {
+    if (e.target.closest('.cp-handle, #dr-handle')) setTimeout(reserveSidePanelGutter, 300);
+  });
+}
+
 /* ─── COLLAPSIBLE CHROME ──────────────────────────────────────────────────────
    Two independent toggles that give the map more room:
      • the household sidebar collapses sideways (← / →)
@@ -3023,6 +3063,7 @@ function build() {
   document.getElementById('hexGridScale').addEventListener('input', e => setHexScale(e.target.value));
   wireMapZoom();
   wireCollapsers();
+  watchSidePanels();
   document.getElementById('mapSwitchBtn').addEventListener('click', e => {
     e.stopPropagation();
     const dd = document.getElementById('mapSwitchDropdown');

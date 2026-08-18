@@ -93,6 +93,21 @@ body {
 }
 
 /* ── LAYOUT ── */
+/* ── ROOM FOR THE DOCKED SIDE PANELS ───────────────────────────────────────
+   The roll log, attacks and initiative panels are position:fixed against the
+   right edge. Collapsed they are a 34px handle strip; open they are ~270px.
+
+   The rule the DM asked for: the map must never sit UNDER the collapsed
+   handles, but an open panel may overlay it. So the page reserves only the
+   handle strip — a permanent right gutter — and open panels float above the map
+   as before. --side-gutter is set from JS (see reserveSidePanelGutter) because
+   the number of stacked handles depends on which tools are present. */
+:root { --side-gutter: 0px; }
+body { padding-right: var(--side-gutter); transition: padding-right 0.18s ease; }
+/* The header is sticky and full-width, so it needs the same inset to stop its
+   right-hand controls sliding under the handles. */
+.site-header { padding-right: calc(2rem + var(--side-gutter)); }
+
 .app {
   display: grid;
   grid-template-columns: 280px 1fr;
