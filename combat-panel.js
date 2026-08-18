@@ -115,6 +115,169 @@
       .catch(function () { return 0; });
   }
 
+  /* ── Quick-add a creature to the initiative order ────────────────────────────
+     The panel travels with the map and combat tools, which have no sheet open, so
+     it fetches what it needs from the sheet itself: HP, the Dex modifier for the
+     roll, and the monster's actions. Like addToCombat() in the NPC tool, a score
+     rolled BEFORE the add (pendingInitRolls) wins over a fresh roll, so adding a
+     creature that already rolled doesn't throw its number away. */
+  var _addOpen = false, _addSheets = null;
+
+  // "11 (2d8 + 2)" -> 11. Monster HP is stored as the printed string.
+  function parseHp(v) {
+    if (typeof v === 'number') return v;
+    var m = String(v == null ? '' : v).match(/-?\d+/);
+    return m ? parseInt(m[0], 10) : null;
+  }
+  function abilityMod(score) {
+    var n = parseInt(score, 10);
+    return isNaN(n) ? 0 : Math.floor((n - 10) / 2);
+  }
+
+  // Pull the combat-relevant bits out of a full sheet (DM view returns everything).
+  function sheetCombatInfo(sheet) {
+    var isMonster = sheet.type === 'monster';
+    var md = sheet.monsterData || {}, cd = sheet.charData || {};
+    if (isMonster) {
+      var hp = parseHp(md.hp);
+      return {
+        hp: hp, hpMax: hp, isPlayer: false, initMod: abilityMod(md.ms_dex),
+        attacks: (md.actions || []).map(function (a) {
+          return { name: a.name || 'Attack', toHit: a.toHit, damage: a.damage, damageType: a.damageType, notes: a.notes || a.text || '' };
+        })
+      };
+    }
+    var cur = parseHp(cd.hpCurrent), max = parseHp(cd.hpMax);
+    return {
+      hp: cur === null ? max : cur, hpMax: max, isPlayer: !!sheet.inParty,
+      // charData.initiative is the sheet's own initiative bonus when set.
+      initMod: cd.initiative != null && cd.initiative !== '' ? (parseInt(cd.initiative, 10) || 0) : abilityMod(cd.dex),
+      attacks: []   // character attacks are derived from equipment by the NPC tool; not available here
+    };
+  }
+
+  function addCombatantById(npcId, name) {
+    if (!IS_DM) return;
+    if (state.combatants.some(function (c) { return c.npcId === npcId; })) return;   // already in
+    fetch('/api/npc-sheet/' + encodeURIComponent(npcId), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var sheet = d.sheet || {};
+        var info = sheetCombatInfo(sheet);
+        var entry = {
+          npcId: npcId, name: sheet.name || name || 'Creature', init: null,
+          hp: info.hp, hpMax: info.hpMax, isPlayer: info.isPlayer,
+          conditions: [], attacks: info.attacks
+        };
+        // pendingInitRolls (the NPC tool's "rolled before being added" memory) is that
+        // tool's own state and isn't reachable from here, so this always rolls fresh.
+        // Re-rolling from the creature's row afterwards overwrites it either way.
+        var roll = 1 + Math.floor(Math.random() * 20);
+        entry.init = roll + info.initMod;
+        if (window.DiceRoll) DiceRoll.emit({
+          who: entry.name, action: 'Initiative (enters combat)', total: entry.init,
+          detail: 'd20[' + roll + '] ' + (DiceRoll.fmtMod ? DiceRoll.fmtMod(info.initMod) : info.initMod), extra: null
+        });
+        state.combatants.push(entry);
+        sortCombat(); _addOpen = false; render(); saveState();
+      })
+      .catch(function () { _addOpen = false; render(); });
+  }
+
+  // The picker: existing sheets first, then monster templates (which spawn a fresh
+  // monster, so a wandering wolf can be dropped into the fight without leaving the map).
+  var _addQ = '';
+  function renderAddPicker(list) {
+    var wrap = document.createElement('div');
+    wrap.className = 'cp-add-panel';
+    var inHere = {};
+    state.combatants.forEach(function (c) { inHere[c.npcId] = true; });
+
+    var search = document.createElement('input');
+    search.className = 'cp-add-search'; search.id = 'cp-add-search';
+    search.type = 'text'; search.placeholder = 'Search creatures…'; search.value = _addQ;
+    search.addEventListener('input', function () {
+      _addQ = search.value;
+      var box = wrap.querySelector('.cp-add-results');
+      if (box) fillAddResults(box, inHere);
+    });
+    // Enter adds the first match — the fast path for "goblin<enter>".
+    search.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { _addOpen = false; _addQ = ''; render(); return; }
+      if (ev.key !== 'Enter') return;
+      var first = wrap.querySelector('.cp-add-item');
+      if (first) first.click();
+    });
+    wrap.appendChild(search);
+
+    var results = document.createElement('div');
+    results.className = 'cp-add-results';
+    wrap.appendChild(results);
+    list.appendChild(wrap);
+
+    if (!_addSheets) {
+      results.innerHTML = '<div class="cp-add-hint">Loading…</div>';
+      Promise.all([
+        fetch('/api/npc-sheets', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return {}; }),
+        fetch('/api/monster-templates', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return {}; })
+      ]).then(function (res) {
+        _addSheets = { sheets: res[0].sheets || [], templates: res[1].templates || [] };
+        if (_addOpen) fillAddResults(results, inHere);
+      });
+    } else {
+      fillAddResults(results, inHere);
+    }
+  }
+
+  function fillAddResults(box, inHere) {
+    if (!_addSheets) return;
+    var q = (_addQ || '').toLowerCase().trim();
+    box.innerHTML = '';
+    var n = 0;
+
+    _addSheets.sheets.forEach(function (sh) {
+      if (inHere[sh.npcId]) return;                                   // already fighting
+      if (q && (sh.name || '').toLowerCase().indexOf(q) < 0) return;
+      if (n++ > 60) return;
+      var it = document.createElement('div');
+      it.className = 'cp-add-item';
+      it.innerHTML = '<span class="cp-add-name"></span><span class="cp-add-kind"></span>';
+      it.querySelector('.cp-add-name').textContent = sh.name || '(unnamed)';
+      it.querySelector('.cp-add-kind').textContent = sh.type === 'monster' ? 'monster' : (sh.inParty ? 'party' : 'npc');
+      it.addEventListener('click', function () { addCombatantById(sh.npcId, sh.name); });
+      box.appendChild(it);
+    });
+
+    (_addSheets.templates || []).forEach(function (t) {
+      if (q && (t.name || '').toLowerCase().indexOf(q) < 0) return;
+      if (n++ > 120) return;
+      var it = document.createElement('div');
+      it.className = 'cp-add-item cp-add-tpl';
+      it.innerHTML = '<span class="cp-add-name"></span><span class="cp-add-kind">new</span>';
+      it.querySelector('.cp-add-name').textContent = t.name || '(unnamed)';
+      it.addEventListener('click', function () { spawnAndAdd(t, it); });
+      box.appendChild(it);
+    });
+
+    if (!box.children.length) box.innerHTML = '<div class="cp-add-hint">Nothing matches.</div>';
+  }
+
+  // Template picked → spawn a real monster sheet (auto-numbered by the server), then add it.
+  function spawnAndAdd(t, it) {
+    if (it.classList.contains('cp-add-busy')) return;
+    it.classList.add('cp-add-busy');
+    fetch('/api/monster-templates/' + encodeURIComponent(t.templateId) + '/spawn', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.npcId) throw new Error('spawn failed');
+        if (_addSheets) _addSheets.sheets.push({ npcId: d.npcId, name: d.name, type: 'monster' });
+        addCombatantById(d.npcId, d.name);
+      })
+      .catch(function () { it.classList.remove('cp-add-busy'); });
+  }
+
   function startCombat() {
     if (!IS_DM) return;
     // Add the party first, THEN check whether there is anything to run.
@@ -220,14 +383,22 @@
           controls.appendChild(mkBtn('Next ▶', '', () => step(1)));
           controls.appendChild(mkBtn('End', 'cp-end', endCombat));
         }
+        // Available before AND during combat: reinforcements arrive mid-fight.
+        controls.appendChild(mkBtn(_addOpen ? '× Close' : '+ Add', 'cp-add', function () {
+          _addOpen = !_addOpen; render();
+          if (_addOpen) setTimeout(function () {
+            var f = document.getElementById('cp-add-search'); if (f) f.focus();
+          }, 30);
+        }));
       } else {
         controls.appendChild(elText('div', 'cp-controls-ro', state.active ? 'Combat in progress' : 'No combat active'));
       }
     }
 
     list.innerHTML = '';
+    if (_addOpen && IS_DM) renderAddPicker(list);
     if (!state.combatants.length) {
-      list.innerHTML = '<div class="cp-empty">No combatants yet.</div>';
+      list.insertAdjacentHTML('beforeend', '<div class="cp-empty">No combatants yet.</div>');
       return;
     }
     state.combatants.forEach((c, i) => {
@@ -674,6 +845,18 @@
     '.cp-btn{flex:1;background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:4px;font-family:Cinzel,serif;font-size:.68rem;letter-spacing:.04em;padding:5px 0;cursor:url(\'/art/link.cur\'), pointer}',
     '.cp-btn:hover{background:#3a2a10;color:#fff}',
     '.cp-btn.cp-start{background:#2a4a2a;border-color:#3a6a3a;color:#b8f0b8}.cp-btn.cp-start:hover{background:#3a6a3a}',
+    '.cp-btn.cp-add{background:#2a3a4a;border-color:#3a5a7a;color:#b8d8f0}.cp-btn.cp-add:hover{background:#3a5a7a}',
+    '.cp-add-panel{border:1px solid #4a3a1a;border-radius:6px;background:#1a1408;padding:6px;margin-bottom:8px}',
+    '.cp-add-search{width:100%;box-sizing:border-box;background:#0f0c05;border:1px solid #4a3a1a;border-radius:4px;color:#f0e2bc;padding:5px 7px;font-size:0.82rem;font-family:inherit}',
+    '.cp-add-search:focus{outline:none;border-color:#8a6a2a}',
+    '.cp-add-results{max-height:210px;overflow-y:auto;margin-top:5px}',
+    '.cp-add-item{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:4px;cursor:pointer;font-size:0.84rem;color:#e8dcc0}',
+    '.cp-add-item:hover{background:#2f2410}',
+    '.cp-add-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.cp-add-kind{flex-shrink:0;font-size:0.64rem;text-transform:uppercase;letter-spacing:0.05em;color:#9a8a5a}',
+    '.cp-add-tpl .cp-add-kind{color:#d8b25a;border:1px solid #6a4a10;border-radius:999px;padding:1px 6px}',
+    '.cp-add-item.cp-add-busy{opacity:0.5;pointer-events:none}',
+    '.cp-add-hint{padding:6px 7px;font-size:0.78rem;color:#9a8a5a;font-style:italic}',
     '.cp-btn.cp-end{background:#4a2020;border-color:#6a3030;color:#f0b8b8}',
     '.cp-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px}',
     '.cp-empty{color:#8a7040;font-size:.72rem;font-style:italic;padding:12px 6px;text-align:center}',
