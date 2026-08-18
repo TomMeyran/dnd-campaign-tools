@@ -1324,3 +1324,7 @@ input.npc-edit-field { height: 1.7em; }
 .tkp-item.tkp-template .tkp-noimg { border-style: dashed; }
 .tkp-new { margin-left: auto; flex-shrink: 0; font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; color: #d8b25a; border: 1px solid #6a4a10; border-radius: 999px; padding: 1px 7px; background: #2a1e0c; }
 .tkp-item.tkp-busy { opacity: 0.5; pointer-events: none; }
+
+/* Size changes animate on the hexagon itself, since that is the element that carries the
+   token's width/height (see sizeTokenEl). */
+.map-token-hex { transition: width .2s, height .2s; }

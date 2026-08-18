@@ -2934,8 +2934,6 @@ function renderTokens() {
     if (controllable) el.classList.add('token-movable');
     // A REGULAR pointy-top hexagon: width = sizeHexes × hex width; height = width × 2/√3
     // (≈1.1547) so all six sides are equal and it matches the hex grid cells exactly.
-    const hexW = Math.max(12, (inst.sizeHexes || 1) * hexCellPx());
-    const hexH = hexW * 2 / Math.sqrt(3);
     const pct = hexToPct(inst.q, inst.r);
     el.style.left = pct.x + '%';
     el.style.top  = pct.y + '%';
@@ -2944,13 +2942,28 @@ function renderTokens() {
       ? `<img class="map-token-img" src="${pt.image.replace(/"/g, '&quot;')}" alt="" draggable="false">`
       : `<div class="map-token-img map-token-noimg">${escHtml((pt.name || '?').charAt(0))}</div>`;
     el.innerHTML =
-      `<div class="map-token-hex" style="width:${hexW}px;height:${hexH}px">${inner}</div>` +
+      `<div class="map-token-hex">${inner}</div>` +
       (controllable ? '<div class="map-token-resize" title="Drag to resize (snaps to hex)"></div>' : '') +
       `<div class="map-token-name">${escHtml(pt.name || '')}</div>`;
     el._inst = inst; el._pt = pt;
+    sizeTokenEl(el, inst.sizeHexes);   // single source of truth for token size
     if (controllable) wireTokenInteract(el, inst, pt);
     frame.appendChild(el);
   });
+}
+
+// Size a token to `hexes` grid cells. The visible token is the INNER .map-token-hex:
+// .map-token itself has no width/height, it shrinks to fit the hexagon. Writing a size to
+// the outer element therefore inflates an invisible box and changes nothing on screen —
+// that was the "enlarged tokens don't scale" bug. Always size through here.
+// Height = width x 2/sqrt(3) keeps the pointy-top hexagon regular.
+function sizeTokenEl(el, hexes) {
+  const hexW = Math.max(12, (hexes || 1) * hexCellPx());
+  const hex = el.querySelector('.map-token-hex');
+  if (!hex) return hexW;
+  hex.style.width  = hexW + 'px';
+  hex.style.height = (hexW * 2 / Math.sqrt(3)) + 'px';
+  return hexW;
 }
 
 // ── drag (local 60fps) + drop (snap + one network message), and corner resize.
@@ -3024,8 +3037,7 @@ function wireTokenInteract(el, inst, pt) {
         const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
         const dist = Math.max(Math.abs(e.clientX - cx), Math.abs(e.clientY - cy)) * 2 / z;   // full width
         const hexes = Math.max(1, Math.min(6, Math.round(dist / cell)));
-        el.style.width = (hexes * cell) + 'px';
-        el.style.height = (hexes * cell) + 'px';
+        sizeTokenEl(el, hexes);
         el.dataset.pendingSize = hexes;
       };
       const onUp = () => {
@@ -3068,10 +3080,9 @@ function applyRemoteTokenMove(d) {
   if (!el) { renderTokens(); return; }
   // Animate to the new cell (transform-free % move on a transition — GPU-composited).
   const pct = hexToPct(inst.q, inst.r);
-  el.style.transition = 'left .35s ease, top .35s ease, width .2s, height .2s';
+  el.style.transition = 'left .35s ease, top .35s ease';   // size animates on .map-token-hex (CSS)
   el.style.left = pct.x + '%'; el.style.top = pct.y + '%';
-  el.style.width = (inst.sizeHexes * hexCellPx()) + 'px';
-  el.style.height = (inst.sizeHexes * hexCellPx()) + 'px';
+  sizeTokenEl(el, inst.sizeHexes);
 }
 
 // ─── MAIN BUILD ──────────────────────────────────────────────────────────────
