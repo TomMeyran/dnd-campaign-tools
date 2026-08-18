@@ -3022,6 +3022,64 @@ app.post('/api/npc-sheet/:id/image', dmOrOwner, async (req, res) => {
   res.json({ ok: true, image: imagePath });
 });
 
+// Portrait for a monster TEMPLATE. This is the default art every monster spawned
+// from that template starts with; the DM can then change any individual sheet's
+// portrait without affecting the template or its siblings (the spawn copies the
+// path, it does not link to it).
+app.post('/api/monster-templates/:id/image', dmOnly, async (req, res) => {
+  const { dataUrl, filename } = req.body || {};
+  const parsed = parseDataUrl(dataUrl, MIME_TO_EXT, 'image');
+  if (!parsed.ok) return res.status(parsed.status).json({ error: parsed.error });
+  const { b64: b64data, ext } = parsed;
+
+  const id = slug(req.params.id);
+  const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [id]);
+  if (!row) return res.status(404).json({ error: 'No such template' });
+
+  const origStem = filename
+    ? path.basename(filename, path.extname(filename))
+        .toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'portrait'
+    : 'portrait';
+  const fname     = 'npcimg_mt_' + origStem + '_' + Date.now() + ext;
+  const imagePath = `/npcs/images/${fname}`;
+  const filePath  = path.join(IMAGES_DIR, fname);
+  const tmpPath   = path.join(IMAGES_DIR, '.upload_' + fname + '.' + process.pid + '.part');
+
+  const err = await atomicWriteFile(b64data, tmpPath, filePath);
+  if (err === 'empty') return res.status(400).json({ error: 'Empty image' });
+  if (err) return res.status(500).json({ error: 'Failed to write image file' });
+
+  const data = safeJson(row.data, {});
+  const oldImage = data.image || null;
+  data.image = imagePath;
+  dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
+  flush();
+  // Only remove the old file once the row is saved, and never one still in use
+  // by a spawned sheet (those copied the path, so the file must survive).
+  if (oldImage && path.basename(oldImage.split('?')[0]) !== fname) {
+    const stillUsed = dbGetAll("SELECT npc_id FROM npc_sheets WHERE image = ?", [oldImage]).length;
+    if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
+  }
+  res.json({ ok: true, image: imagePath });
+});
+
+// Remove a template's default portrait (the file is kept if a sheet still uses it).
+app.post('/api/monster-templates/:id/image-delete', dmOnly, (req, res) => {
+  const id = slug(req.params.id);
+  const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [id]);
+  if (!row) return res.status(404).json({ error: 'No such template' });
+  const data = safeJson(row.data, {});
+  const oldImage = data.image || null;
+  delete data.image;
+  dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
+  flush();
+  if (oldImage) {
+    const stillUsed = dbGetAll("SELECT npc_id FROM npc_sheets WHERE image = ?", [oldImage]).length;
+    if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
+  }
+  res.json({ ok: true });
+});
+
 // Location map image upload  saves image to locations/ and seeds town_content row
 app.post('/api/location-map/image', dmOnly, async (req, res) => {
   const { dataUrl, filename, slug: rawSlug, name } = req.body || {};
@@ -3248,6 +3306,10 @@ app.post('/api/monster-templates/:id/spawn', dmOnly, (req, res) => {
   saveNpcSheet(npcId, {
     name: displayName,
     type: 'monster',
+    // The template's portrait becomes this monster's starting portrait. It is a
+    // COPY of the path, not a link, so changing either one later leaves the other
+    // alone — the DM can give this individual its own art.
+    image: data.image || null,
     location: String((req.body && req.body.location) || ''),
     premises: '',
     inParty: false,
@@ -3287,6 +3349,7 @@ app.post('/api/monster-templates/:id/spawn-group', dmOnly, (req, res) => {
   saveNpcSheet(npcId, {
     name: `${base} (group of ${count})`,
     type: 'monster',
+    image: data.image || null,   // template art becomes the pack's default (a copy)
     location: String((req.body && req.body.location) || ''),
     premises: '', inParty: false,
     charData: {},
@@ -3338,6 +3401,7 @@ app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
   saveNpcSheet(newId, {
     name: member.name,
     type: 'monster',
+    image: (groupSheet && groupSheet.image) || null,   // inherit the pack's art
     location: (groupSheet && groupSheet.location) || '',
     premises: (groupSheet && groupSheet.premises) || '',
     inParty: false,

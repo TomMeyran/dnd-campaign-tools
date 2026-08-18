@@ -171,6 +171,9 @@ const TYPES = {
     pk: 'template_id',
     fields: [
       { k:'name', label:'Name' },
+      // Default portrait. Monsters spawned from this template start with it and
+      // can then be given their own art without affecting the template.
+      { k:'image', label:'Default portrait — every monster made from this template starts with it', type:'image', full:true },
       { k:'cr', label:'Challenge rating', placeholder:'1/4' },
       { k:'size', label:'Size', type:'select', opts:['','Tiny','Small','Medium','Large','Huge','Gargantuan'] },
       { k:'type', label:'Type', placeholder:'beast' },
@@ -274,6 +277,10 @@ function buildForm(values) {
       input = buildMonsterList(values[f.k] || [], !!f.attack);
       input.id = 'f_' + f.k;
       field.appendChild(input); area.appendChild(field); flush(); return;
+    } else if (f.type === 'image') {
+      input = buildImagePicker(values[f.k] || '');
+      input.id = 'f_' + f.k;
+      field.appendChild(input); area.appendChild(field); flush(); return;
     } else {
       input = el('input'); input.type = f.type === 'number' ? 'number' : 'text';
       if (f.placeholder) input.placeholder = f.placeholder;
@@ -286,6 +293,63 @@ function buildForm(values) {
   });
   flush();
   buildActions();
+}
+
+/* Portrait picker for a monster template.
+   Shows the current art with Upload / Remove buttons. The upload is deferred:
+   the file is read here and held on the element, then sent by saveEntry() once
+   the template row exists — a brand-new template has no template_id to POST to
+   until it has been saved. _collect() returns the CURRENT path so the value
+   round-trips even when no new file was chosen. */
+function buildImagePicker(current) {
+  const wrap = el('div');
+  wrap.style.cssText = 'display:flex;gap:10px;align-items:flex-start';
+  wrap._path = current || '';
+  wrap._pending = null;          // { dataUrl, filename } waiting for a save
+
+  const preview = el('div');
+  preview.style.cssText = 'width:84px;height:84px;border:1px solid var(--brd,#3a2a10);border-radius:4px;' +
+    'background:#140f06;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 auto';
+  const img = el('img');
+  img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:none';
+  const empty = el('div', null, 'no art');
+  empty.style.cssText = 'font-size:10px;color:#7a5030;font-style:italic';
+  preview.appendChild(img); preview.appendChild(empty);
+
+  const show = (src) => {
+    if (src) { img.src = src; img.style.display = ''; empty.style.display = 'none'; }
+    else { img.removeAttribute('src'); img.style.display = 'none'; empty.style.display = ''; }
+  };
+  show(wrap._path);
+
+  const side = el('div');
+  side.style.cssText = 'display:flex;flex-direction:column;gap:5px';
+  const file = el('input'); file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
+  const up = el('button', 'btn btn-sm', '⬆ Upload portrait'); up.type = 'button';
+  const rm = el('button', 'btn btn-sm', '✕ Remove'); rm.type = 'button';
+  const hint = el('div', 'hint', 'Monsters already created keep the art they were made with.');
+
+  up.addEventListener('click', () => file.click());
+  file.addEventListener('change', () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      wrap._pending = { dataUrl: r.result, filename: f.name };
+      show(r.result);                       // instant preview, saved on Save
+      toast('Portrait ready — press Save to apply');
+    };
+    r.readAsDataURL(f);
+  });
+  rm.addEventListener('click', () => {
+    wrap._pending = null; wrap._path = ''; wrap._removed = true;
+    show(''); toast('Portrait cleared — press Save to apply');
+  });
+
+  side.appendChild(up); side.appendChild(rm); side.appendChild(hint); side.appendChild(file);
+  wrap.appendChild(preview); wrap.appendChild(side);
+  wrap._collect = () => wrap._path;
+  return wrap;
 }
 
 /* Monster repeating block (traits / actions / reactions / legendary actions).
@@ -634,6 +698,10 @@ function buildRow() {
     md.type = fv('type');
     md.legendaryDesc = fv('legendaryDesc');
     md.lairActions   = fv('lairActions');
+    // Keep whatever portrait the row already has. A newly chosen file is uploaded
+    // separately by saveEntry() after the row exists; an explicit Remove clears it.
+    const imgEd = document.getElementById('f_image');
+    if (imgEd) { if (imgEd._removed && !imgEd._pending) delete md.image; else if (imgEd._path) md.image = imgEd._path; }
     // The four repeating blocks. Collected from their editors, so anything the DM
     // added here lands in exactly the shape the monster sheet renders.
     ['traits','actions','reactions','legendary'].forEach(k => {
@@ -665,6 +733,24 @@ async function saveEntry() {
     const r = await api(`/api/db/table/${table}/upsert`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ row }) });
     const j = await r.json();
     if (!r.ok) { toast(j.error || 'Save failed', 'err'); return; }
+
+    // Portrait uploads happen after the row exists: a brand-new template has no
+    // template_id to POST against until it has been saved once.
+    const imgEd = document.getElementById('f_image');
+    if (currentType === 'monsters' && imgEd) {
+      const tid = row.template_id;
+      try {
+        if (imgEd._pending) {
+          await api('/api/monster-templates/' + encodeURIComponent(tid) + '/image', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify(imgEd._pending)
+          });
+        } else if (imgEd._removed) {
+          await api('/api/monster-templates/' + encodeURIComponent(tid) + '/image-delete', { method:'POST' });
+        }
+      } catch (e) { toast('Saved, but the portrait failed to upload', 'err'); }
+    }
+
     toast(editingId ? 'Saved changes' : 'Created "' + fv('name') + '"');
     editingId = null; buildForm(); loadEntries();
   } catch (e) { toast('Save failed', 'err'); }
@@ -739,7 +825,7 @@ function editEntry(e) {
     if (data.languageChoice) v.languageChoice = data.languageChoice;
   } else if (currentType === 'monsters') {
     v.name = e._row.name;
-    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions']
+    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions','image']
       .forEach(k => { if (data[k] != null) v[k] = data[k]; });
     ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => { v[k] = (data[k] != null ? data[k] : 10); });
     // Repeating blocks — copied so editing the form can't mutate the loaded row.
