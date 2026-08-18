@@ -46,7 +46,7 @@
      stays reachable in both states; the arrow flips ←/→ to show which way it
      will move. -->
 <button type="button" class="sidebar-toggle" id="sidebarToggle"
-        title="Hide the household list (wider map)">←</button>
+        title="Hide the household list (wider map)">◀</button>
 
 <main class="main" id="main">
   <div class="map-main-tab-bar">
@@ -2484,7 +2484,9 @@ function setSidebarCollapsed(on) {
   const btn = document.getElementById('sidebarToggle');
   if (!app || !btn) return;
   app.classList.toggle('sidebar-collapsed', !!on);
-  btn.textContent = on ? '→' : '←';
+  // ◀ / ▶ rather than ← / → : the solid triangles match the header's ▲/▼ pair
+  // and stay legible in a 22px-wide tab, where the thin arrows looked like text.
+  btn.textContent = on ? '▶' : '◀';
   btn.title = on ? 'Show the household list' : 'Hide the household list (wider map)';
   try { localStorage.setItem(COLLAPSE_KEYS.sidebar, on ? '1' : '0'); } catch (_) {}
   afterChromeResize();
