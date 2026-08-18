@@ -2814,7 +2814,7 @@ function placeTokenFromTemplate(t, item) {
 // These are shapes, not just a width — see hexFootprint(). Kept as a step number so
 // anything bigger than Gargantuan just keeps adding rings.
 //   1  tiny/small/medium  a single hex
-//   2  large              upward triangle: the anchor plus the two hexes ABOVE it
+//   2  large              downward triangle: the anchor plus the two hexes BELOW it
 //   3  huge               the anchor plus all six neighbours
 //   4  gargantuan         12 hexes in rows of 2/3/4/3
 //   5+ colossal and up    ring 2 (19), then one more ring per step
@@ -2832,10 +2832,10 @@ function hexFootprint(q, r, step) {
   if (step === 1) return [{ q, r }];
 
   if (step === 2) {
-    // Large: an UPWARD triangle — the anchor and the two cells above it. The two
-    // upper neighbours are whichever of the six sit on row r-1.
-    const up = hexNeighbors(q, r).filter(c => c.r === r - 1);
-    return [{ q, r }, ...up];
+    // Large: a DOWNWARD triangle — the anchor and the two cells below it. The two
+    // lower neighbours are whichever of the six sit on row r+1.
+    const down = hexNeighbors(q, r).filter(c => c.r === r + 1);
+    return [{ q, r }, ...down];
   }
 
   if (step === 3) return [{ q, r }, ...hexNeighbors(q, r)];        // Huge: centre + ring 1
