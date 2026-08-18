@@ -463,13 +463,24 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .init-gm-name:hover { color: var(--orange2); text-decoration: underline; }
 .init-gm-init { font-variant-numeric: tabular-nums; color: #ffe08a; min-width: 20px; text-align: center; font-size: 0.66rem; }
 .init-gm-hp { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.init-gm-hp input { width: 30px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.66rem; text-align: center; padding: 1px 2px; }
+/* Wide enough for three digits — a 100+ HP monster was being clipped at 30px.
+   The spinner arrows are hidden because they steal ~14px of an already narrow
+   box; the value is still typeable and the arrow keys still work. */
+.init-gm-hp input { width: 44px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.66rem; text-align: center; padding: 1px 2px; }
+.init-gm-hp input::-webkit-outer-spin-button,
+.init-gm-hp input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.init-gm-hp input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .init-gm-ac { font-size: 0.62rem; color: #8a7450; white-space: nowrap; }
 .init-gm-split { background: none; border: 1px solid rgba(200,110,30,0.3); color: #a07a45; border-radius: 2px; font-size: 0.58rem; padding: 0 3px; cursor: url('/art/link.cur'), pointer; }
 .init-gm-split:hover { border-color: var(--orange2); color: var(--orange2); }
 .init-gm-splitoff { font-size: 0.58rem; color: #6a8a5a; font-style: italic; }
 /* Group damage box on the pack row */
-.init-group-dmg { width: 34px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.64rem; text-align: center; }
+/* Same as the member HP box: room for three digits, no spinner arrows eating
+   the width. Damage on a whole pack is regularly 3 digits. */
+.init-group-dmg { width: 44px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.64rem; text-align: center; }
+.init-group-dmg::-webkit-outer-spin-button,
+.init-group-dmg::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.init-group-dmg[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .init-name { font-family: 'Cinzel', serif; font-size: 0.74rem; color: #e8d9b0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .init-row.init-active .init-name { color: #fff6d8; }
 .init-hp { font-size: 0.66rem; color: #9a8a5a; font-variant-numeric: tabular-nums; white-space: nowrap; }
