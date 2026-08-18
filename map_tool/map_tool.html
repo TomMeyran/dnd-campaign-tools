@@ -2884,10 +2884,56 @@ function placeSplitToken(groupNpcId, newNpcId, name, image, sizeHexes) {
   return true;
 }
 
+// ── bridge for the initiative panel's token marker ──────────────────────────
+// Defined only here, so the panel can feature-detect: the NPC tool has no map to
+// place onto and simply won't show the marker.
+window.tokenStateFor = function (npcId) {
+  const pt = tokenPool.find(t => t.npcId === npcId);
+  if (!pt) return { placed: false };
+  return { placed: mapTokens().some(t => t.poolId === pt.id) };
+};
+
+// Place (or re-place) a token for a creature already in the initiative order.
+// Routed through the normal sheet path so it picks up the portrait and the size.
+window.placeTokenForCombatant = function (npcId, name) {
+  if (!IS_DM) return;
+  const known = (_tkpSheets && _tkpSheets.sheets || []).find(sh => sh.npcId === npcId);
+  if (known) { placeTokenFromSheet(known); return; }
+  // Picker never opened this session — fetch just this sheet.
+  fetch('/api/npc-sheet/' + encodeURIComponent(npcId), { cache: 'no-store' })
+    .then(r => r.json())
+    .then(d => {
+      const sheet = (d && d.sheet) || {};
+      placeTokenFromSheet({
+        npcId: npcId, name: sheet.name || name || 'Token',
+        image: sheet.image || '', type: sheet.type || 'monster',
+        size: (sheet.monsterData || {}).size || ''
+      });
+    })
+    .catch(() => {});
+};
+
 // Create the pool token for this sheet (if new) + drop an instance at the map centre.
 // Control isn't stored on the token — it's derived live from the sheet's player assignment
 // (canControlToken/canEditCharacter), so re-assigning a character updates control automatically.
 function placeTokenFromSheet(sh) {
+  // The sheet LIST carries `size` only on newer servers. When it's missing, read it off
+  // the full sheet before placing — otherwise every creature silently falls back to one
+  // hex, which is what "token scaling doesn't work from Add > token" looked like.
+  if (!sh.size) {
+    fetch('/api/npc-sheet/' + encodeURIComponent(sh.npcId), { cache: 'no-store' })
+      .then(r => r.json())
+      .then(d => {
+        const md = ((d && d.sheet) || {}).monsterData || {};
+        _placeTokenFromSheet(Object.assign({}, sh, { size: md.size || '' }));
+      })
+      .catch(() => _placeTokenFromSheet(sh));   // offline → 1 hex, still placeable
+    return;
+  }
+  _placeTokenFromSheet(sh);
+}
+
+function _placeTokenFromSheet(sh) {
   // Find or make the pool token keyed by source sheet npcId.
   let pt = tokenPool.find(t => t.npcId === sh.npcId);
   if (!pt) {
@@ -2983,6 +3029,8 @@ function _onPlaceDown(ev) {
   cancelTokenPlacement();
   saveLocMap();      // persist + broadcast the instance on this map
   renderTokens();
+  // Repaint the initiative rows so the token marker switches to "placed".
+  if (window.CombatPanel && typeof CombatPanel.render === 'function') CombatPanel.render();
 }
 
 function _onPlaceKey(ev) { if (ev.key === 'Escape') cancelTokenPlacement(); }
@@ -3180,6 +3228,21 @@ function openTokenMenu(x, y, inst, pt) {
   });
   menu.appendChild(initBtn);
 
+  // Groups only: peel a number of monsters off into a SECOND pack, with its own token.
+  const grpEntry = (CP && typeof CP.getState === 'function')
+    ? (CP.getState().combatants || []).find(c => c.npcId === npcId && c.isGroup)
+    : null;
+  if (grpEntry) {
+    const alive = (grpEntry.members || []).filter(m => !m.splitNpcId).length;
+    const spBtn = document.createElement('button');
+    spBtn.type = 'button';
+    spBtn.className = 'token-menu-item';
+    spBtn.textContent = 'Split group…';
+    spBtn.disabled = alive < 2;
+    spBtn.addEventListener('click', () => { closeTokenMenu(); promptSplitGroup(grpEntry, inst); });
+    menu.appendChild(spBtn);
+  }
+
   const rmBtn = document.createElement('button');
   rmBtn.type = 'button';
   rmBtn.className = 'token-menu-item token-menu-danger';
@@ -3196,6 +3259,32 @@ function openTokenMenu(x, y, inst, pt) {
   // Capture phase, so a click on the map behind the menu closes it before anything else.
   window.addEventListener('pointerdown', _onTokenMenuAway, true);
   window.addEventListener('keydown', _onTokenMenuKey, true);
+}
+
+// Ask how many leave, then split the pack in two. The leavers become their own group
+// (one entry, one turn) and get a token placed beside the original, using the same
+// free-cell search as a single split. HP travels with them, so the original pack loses
+// exactly what the new one gains.
+function promptSplitGroup(grpEntry, inst) {
+  const alive = (grpEntry.members || []).filter(m => !m.splitNpcId).length;
+  const max = alive - 1;   // one must stay behind
+  const ans = window.prompt(
+    `Split how many out of ${alive}? (1–${max})`, String(Math.floor(alive / 2)));
+  if (ans === null) return;
+  const n = parseInt(ans, 10);
+  if (!n || n < 1 || n > max) { alert(`Enter a number between 1 and ${max}.`); return; }
+
+  fetch('/api/combat/group/' + encodeURIComponent(grpEntry.npcId) + '/split-group', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ count: n })
+  })
+    .then(r => r.json())
+    .then(d => {
+      if (!d || !d.ok) { alert((d && d.error) || 'Split failed'); return; }
+      placeSplitToken(grpEntry.npcId, d.npcId, `${d.name} ×${d.count}`, null, null);
+      if (window.CombatPanel && typeof CombatPanel.render === 'function') CombatPanel.render();
+    })
+    .catch(() => alert('Split failed'));
 }
 
 // ── drag (local 60fps) + drop (snap + one network message), and corner resize.

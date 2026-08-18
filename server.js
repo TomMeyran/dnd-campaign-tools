@@ -3556,6 +3556,84 @@ app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
   res.json({ ok: true, npcId: newId });
 });
 
+// Split a PACK IN TWO: move `count` members out of one group into a brand-new group
+// sheet. Unlike /split (which promotes ONE member to a standalone monster), this keeps
+// the leavers together as a second pack. The members carry their CURRENT hp across, so
+// total HP is conserved — the original pack simply has that much less.
+app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
+  const groupNpcId = slug(req.params.npcId);
+  const gi = combatState.combatants.findIndex(c => slug(c.npcId) === groupNpcId && c.isGroup);
+  if (gi < 0) return res.status(404).json({ error: 'No such group in combat' });
+  const group = combatState.combatants[gi];
+
+  const inPack = (group.members || []).filter(m => !m.splitNpcId);
+  const want = parseInt((req.body && req.body.count), 10);
+  // At least one must stay behind, so a "split" always leaves two packs.
+  if (!want || want < 1 || want >= inPack.length) {
+    return res.status(400).json({ error: `Choose between 1 and ${inPack.length - 1}` });
+  }
+
+  const groupSheet = loadNpcSheet(groupNpcId);
+  const md = (groupSheet && groupSheet.monsterData) || {};
+  const { __group__, ...statBlock } = md;
+  const base = (__group__ && __group__.base) || md.name || group.name || 'Monster';
+
+  // Healthiest first, matching the single split: the DM is peeling off a fighting force.
+  const leaving = inPack.slice().sort((a, b) => (b.hp ?? 0) - (a.hp ?? 0)).slice(0, want);
+  const leavingIds = new Set(leaving.map(m => m.id));
+
+  let newId = slug(base) + '_split', k = 1;
+  while (dbGetOne('SELECT npc_id FROM npc_sheets WHERE npc_id = ?', [newId])) { k++; newId = slug(base) + '_split_' + k; }
+
+  // Renumber into the new pack (m1..mN) while keeping each member's own hp/init.
+  const newMembers = leaving.map((m, i) => ({
+    id: 'm' + (i + 1), name: `${base} ${i + 1}`,
+    hp: m.hp, hpMax: m.hpMax, init: m.init,
+    ac: m.ac || String(statBlock.ac || ''), conditions: (m.conditions || []).slice(), splitNpcId: ''
+  }));
+
+  saveNpcSheet(newId, {
+    name: `${base} (group of ${newMembers.length})`,
+    type: 'monster',
+    image: (groupSheet && groupSheet.image) || null,
+    location: (groupSheet && groupSheet.location) || '',
+    premises: (groupSheet && groupSheet.premises) || '',
+    inParty: false,
+    charData: {},
+    monsterData: { ...statBlock, name: base, __group__: { base, count: newMembers.length, members: newMembers } },
+    hasMonsterSection: true,
+    notes: [], playerNotes: [],
+  });
+
+  // The new pack acts on the ORIGINAL pack's turn, for the same reason a single split
+  // does — read before the leavers are removed, or the average shifts under us.
+  const groupInit = groupInitiative(group);
+  group.members = (group.members || []).filter(m => !leavingIds.has(m.id));
+  const stayed = group.members.filter(m => !m.splitNpcId).length;
+  group.name = String(group.name || base).replace(/\s*×\d+$/, '') + ' ×' + stayed;
+
+  combatState.combatants.push(sanitizeCombatant({
+    npcId: newId, name: `${base} ×${newMembers.length}`,
+    init: (groupInit === null || groupInit === undefined) ? null : groupInit,
+    hp: null, hpMax: null, isPlayer: false, conditions: [], attacks: [],
+    isGroup: true, expanded: false, members: newMembers
+  }));
+
+  // Keep the ORIGINAL sheet's stored pack in step with the tracker.
+  if (groupSheet && groupSheet.monsterData && groupSheet.monsterData.__group__) {
+    groupSheet.monsterData.__group__.members = group.members;
+    groupSheet.monsterData.__group__.count = stayed;
+    saveNpcSheet(groupNpcId, groupSheet);
+    broadcastNpc({ type: 'sheetUpdate', npcId: groupNpcId, sheet: loadNpcSheet(groupNpcId) });
+  }
+
+  reorderCombat();
+  persistCombat();
+  broadcastCombat();
+  broadcastNpc({ type: 'sheetUpdate', npcId: newId, sheet: loadNpcSheet(newId) });
+  res.json({ ok: true, npcId: newId, name: base, count: newMembers.length, remaining: stayed });
+});
+
 // Current player-visible notes and DM portrait index  used by map tool on load
 app.get('/api/player-npc-notes', (req, res) => {
   res.json({ isDM: isDM(req), npcPlayerNotes: getAllPlayerNotes(), npcImages: getAllNpcImages() });

@@ -594,6 +594,21 @@
       row.appendChild(hpEl);
 
       if (IS_DM) {
+        // Token marker: a small hex with a T in it. Filled when this creature already has
+        // a token on the open map, hollow when it doesn't; clicking places one. Only shown
+        // where a map is present to place onto (the NPC tool has no map).
+        if (typeof window.tokenStateFor === 'function') {
+          const st = window.tokenStateFor(c.npcId);
+          const tk = document.createElement('button');
+          tk.className = 'cp-token' + (st.placed ? ' cp-token-on' : '');
+          tk.innerHTML = TOKEN_HEX_SVG;
+          tk.title = st.placed ? 'On the map — click to re-place' : 'Place a token on the map';
+          tk.addEventListener('click', ev => {
+            ev.stopPropagation();
+            window.placeTokenForCombatant(c.npcId, c.name);
+          });
+          row.appendChild(tk);
+        }
         // Split one monster out of the pack: it becomes its own combatant (same
         // initiative, carrying its own HP) and the pack drops by one.
         if (grp && grp.living > 1) {
@@ -974,6 +989,14 @@
     _internal: { normalize, sortCombat, step, startCombat, endCombat, removeCombatant, isLiving, attacksSubject }
   });
 
+  // A pointy-top hexagon with a T inside — the token marker on an initiative row.
+  const TOKEN_HEX_SVG =
+    '<svg viewBox="0 0 20 22" width="13" height="14" aria-hidden="true">' +
+    '<path class="cp-token-hex" d="M10 1 L18.7 6 L18.7 16 L10 21 L1.3 16 L1.3 6 Z" ' +
+    'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<text x="10" y="15.3" text-anchor="middle" font-size="10" font-weight="700" ' +
+    'font-family="Cinzel, serif" fill="currentColor">T</text></svg>';
+
   const CSS = [
     '.cp-panel{position:fixed;right:0;z-index:3950;display:flex;align-items:flex-end;font-family:system-ui,Segoe UI,sans-serif;transition:transform .25s ease}',
     // Collapsed handles stack adjacently up the right edge, bottom→top: ROLLS (dice-roll.js,
@@ -1033,6 +1056,11 @@
     '.cp-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8d9b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.cp-row.cp-active .cp-name{color:#fff6d8}',
     '.cp-hp{font-size:.66rem;color:#9a8a5a;font-variant-numeric:tabular-nums;white-space:nowrap}.cp-hp.cp-hp-zero{color:#d08070}',
+    // Token marker. Hollow hex = no token on this map; filled = already placed.
+    '.cp-token{background:none;border:none;padding:0 1px;line-height:0;color:#6a5a3a;cursor:url(\'/art/link.cur\'), pointer;opacity:.75}',
+    '.cp-token:hover{opacity:1;color:#f0d68a}',
+    '.cp-token.cp-token-on{color:#c8a04a;opacity:1}',
+    '.cp-token.cp-token-on .cp-token-hex{fill:rgba(200,160,74,.28)}',
     '.cp-remove{background:none;border:none;color:#8a6a4a;cursor:url(\'/art/link.cur\'), pointer;font-size:.85rem;line-height:1;opacity:.6;padding:0 2px}.cp-remove:hover{opacity:1;color:#d08070}',
     '.cp-split{background:none;border:none;color:#8a7a4a;cursor:url(\'/art/link.cur\'), pointer;font-size:.85rem;line-height:1;opacity:.6;padding:0 2px}.cp-split:hover{opacity:1;color:#e0c070}',
     // DM attacks panel: one collapsible row per NPC/monster, closed by default.
