@@ -35,6 +35,11 @@
         <button type="button" class="player-link-copy" id="btn-sync-players" style="display:none" title="Refresh every open player tool and re-sync all views">Sync players</button>
       </div>
 
+      <!-- Combats: its own button beside the player bar, not part of it. Opens the
+           map tool on the combats town, which holds every combat map. -->
+      <button type="button" class="btn btn-gold" id="btn-combats"
+              title="Open the combat maps in the map tool">⚔ Combats</button>
+
       <!-- MAP TOOLS DROPDOWN — collects every map-editing control -->
       <div class="maptools-wrap" id="maptools-wrap">
         <button class="btn btn-gold" id="btn-maptools" type="button">Map Tools ▾</button>
@@ -63,7 +68,6 @@
             <div id="add-dropdown-menu" class="maptools-submenu">
               <button class="maptools-item" id="btn-add-location" type="button">Add Location</button>
               <button class="maptools-item" id="btn-add-marker" type="button">Add Marker</button>
-              <button class="maptools-item" id="btn-add-combat" type="button">Add Combat</button>
             </div>
           </div>
         </div>
@@ -625,10 +629,6 @@ function buildSidebar() {
     if (IS_DM && !isLocVisible(loc.id)) el.classList.add('dm-hidden');
 
     const isTextMarker = loc.type === 'Marker';
-    // A combat is sidebar-only: no marker, no label, no panning. Its link opens
-    // the map tool the same way a town does, and that tool holds as many combat
-    // maps as the DM adds.
-    const isCombat = loc.type === 'Combat';
     const pageUrl = loc.page || null;
     const townSlug = townSlugOf(loc);
     const hasTownContent = townSlug ? townsWithContent.has(townSlug) : false;
@@ -648,10 +648,10 @@ function buildSidebar() {
         ? ''
         : showLink
           ? `<a class="loc-link display" href="${!/^(javascript|data|vbscript):/i.test(pageUrl) ? escHtml(pageUrl + (PLAYER_TEST ? '&player_test' : '')) : '#'}" target="_blank" rel="noopener"
-                onclick="event.stopPropagation()">${isCombat ? 'Open combat map →' : 'Open Town Map →'}</a>`
+                onclick="event.stopPropagation()">Open Town Map →</a>`
           : showAddMap
-            ? `<button class="loc-link display" data-addmap="${loc.id}">${isCombat ? 'Add a combat map' : 'Add a location map'}</button>`
-            : `<span class="loc-link no-page display">${isCombat ? 'No combat map yet' : 'No town map yet'}</span>`}
+            ? `<button class="loc-link display" data-addmap="${loc.id}">Add a location map</button>`
+            : `<span class="loc-link no-page display">No town map yet</span>`}
     `;
     if (IS_DM) {
       const nameInput = el.querySelector('.loc-name-input');
@@ -1299,42 +1299,24 @@ document.getElementById('search').addEventListener('input', e => filterList(e.ta
 document.getElementById('hexgrid-scale').addEventListener('input', e => setHexScale(e.target.value));
 document.getElementById('btn-add-location').addEventListener('click', () => { closeMapTools(); openAddLocation(); });
 document.getElementById('btn-add-marker').addEventListener('click',   () => { closeMapTools(); openAddMarker(); });
-document.getElementById('btn-add-combat').addEventListener('click',   () => { closeMapTools(); addCombat(); });
 
 /* ─── COMBATS ─────────────────────────────────────────────────────────────────
-   A combat is a location that lives only in the sidebar: it opens a map in the
-   map tool exactly as a town does, but it is never placed on the atlas, draws no
-   marker and no label, and clicking it does not pan the map.
+   Opens the map tool on the "combats" town, which holds every combat map as an
+   extra map — so one button reaches all of them, and the map tool remembers
+   which was last used (see active_map in town_state).
 
-   No new machinery is needed for any of that. renderMarkers() skips any entry
-   without a position, and activateLocation() only pans when one exists — so a
-   combat is simply a location we never give coordinates to. That keeps combats
-   inside the existing save, visibility and rename paths for free. */
-function addCombat() {
-  if (!IS_DM) return;
-  const name = (prompt('Combat name:', '') || '').trim();
-  if (!name) return;
+   It is deliberately NOT a location: no marker, no label on the atlas, and no
+   panning. Just a way into the combat maps, sitting beside the player bar. */
+const COMBATS_TOWN = 'combats';
 
-  const slug = name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
-  if (!slug) { alert('That name has no usable letters or numbers.'); return; }
-  if (LOCATIONS.some(l => l.type === 'Combat' && townSlugOf(l) === slug)) {
-    alert('A combat called "' + name + '" already exists.');
-    return;
-  }
-
-  const nextId = LOCATIONS.reduce((m, l) => Math.max(m, l.id), 10) + 1;
-  LOCATIONS.push({
-    id: nextId, name, type: 'Combat',
-    desc: 'A battlefield. Open its map to run the fight.',
-    page: 'map_tool.html?town=' + slug,
-    custom: true
-  });
-  // Deliberately NO entry in positions/LOCATION_MAP_DEFAULT — that absence is
-  // what keeps it off the map.
-
-  saveAfterEdit();
-  rebuildView();
-  activateLocation(nextId, false);
+function openCombats() {
+  const q = new URLSearchParams({ town: COMBATS_TOWN });
+  if (PLAYER_TEST) q.set('player_test', '1');
+  // Carry the player's key so a player-view tab opens the combat map as that
+  // player rather than reverting to the DM (see the identity rules in server.js).
+  const key = new URLSearchParams(location.search).get('key');
+  if (key) q.set('key', key);
+  window.open('map_tool.html?' + q.toString(), '_blank', 'noopener');
 }
 
 // ── PLAYER LINK BAR ───────────────────────────────────────────
@@ -1642,6 +1624,7 @@ if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k)))
   function wire(id, fn) { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); }
   function wireControls() {
     wire('btn-maptools',       () => toggleMapTools());
+    wire('btn-combats',        () => openCombats());
     wire('btn-labels',         () => toggleLabels());
     wire('btn-hexgrid',        () => toggleHexGrid());
     wire('btn-coords',         () => toggleCoords());
