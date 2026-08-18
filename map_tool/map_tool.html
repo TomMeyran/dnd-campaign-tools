@@ -19,9 +19,16 @@
     <div class="site-title" id="headerTitle"></div>
     <div class="site-subtitle" id="headerSubtitle"></div>
   </div>
+  <!-- Shown only while the header is collapsed, so the DM still knows which
+       town/map they are looking at in the thin bar. -->
+  <span class="header-map-name" id="headerMapName"></span>
   <div class="dm-header-group" id="dmHeaderGroup" style="display:none">
     <span class="dm-badge">DM View</span>
   </div>
+  <!-- Collapse the header to give the map more vertical room. The arrow flips
+       ▲/▼ to show which way it will go. -->
+  <button type="button" class="header-collapse-btn" id="headerCollapseBtn"
+          title="Collapse the header (more room for the map)">▲</button>
   <div class="header-stats">
     <div class="hstat"><span class="hstat-num" id="statHomes">—</span><span class="hstat-label" id="statHomesLabel">Homes</span></div>
     <div class="hstat"><span class="hstat-num" id="statResidents">—</span><span class="hstat-label" id="statResidentsLabel">Residents</span></div>
@@ -29,11 +36,17 @@
   </div>
 </header>
 
-<div class="app">
+<div class="app" id="app">
 
 <nav class="sidebar" id="sidebar">
   <div class="sidebar-section">Households</div>
 </nav>
+
+<!-- Sidebar collapse. Sits on the boundary between the sidebar and the map so it
+     stays reachable in both states; the arrow flips ←/→ to show which way it
+     will move. -->
+<button type="button" class="sidebar-toggle" id="sidebarToggle"
+        title="Hide the household list (wider map)">←</button>
 
 <main class="main" id="main">
   <div class="map-main-tab-bar">
@@ -1967,6 +1980,10 @@ function updateMapTitleUI() {
   if (!titleEl || !switchWrap) return;
   const allMaps = [{ label: `${TOWN_NAME} Map` }, ...EXTRA_MAPS.map(m => ({ label: m.label }))];
   titleEl.textContent = allMaps[activeMapIndex]?.label || `${TOWN_NAME} Map`;
+  // Mirror it into the header's compact label, which is the only name visible
+  // once the header is collapsed.
+  const compact = document.getElementById('headerMapName');
+  if (compact) compact.textContent = titleEl.textContent;
   const dd = document.getElementById('mapSwitchDropdown');
   dd.innerHTML = '';
   if (IS_DM) {
@@ -2408,6 +2425,71 @@ function setHexScale(px) {
   applyHexGrid();
   clearTimeout(_hexSaveTimer);
   _hexSaveTimer = setTimeout(saveHexGrid, 300);   // debounce while scrubbing
+}
+
+/* ─── COLLAPSIBLE CHROME ──────────────────────────────────────────────────────
+   Two independent toggles that give the map more room:
+     • the household sidebar collapses sideways (← / →)
+     • the header collapses upward (▲ / ▼), keeping a thin bar with the map name
+
+   Both remember their state per browser in localStorage, since it is a personal
+   viewing preference rather than something to share with the table. Collapsing
+   changes the map's displayed size, so each one re-applies the zoom and grid —
+   the hex grid is anchored to the image box in screen pixels and would otherwise
+   be left behind. */
+const COLLAPSE_KEYS = { sidebar: 'adamat.map.sidebarCollapsed', header: 'adamat.map.headerCollapsed' };
+
+function setSidebarCollapsed(on) {
+  const app = document.getElementById('app');
+  const btn = document.getElementById('sidebarToggle');
+  if (!app || !btn) return;
+  app.classList.toggle('sidebar-collapsed', !!on);
+  btn.textContent = on ? '→' : '←';
+  btn.title = on ? 'Show the household list' : 'Hide the household list (wider map)';
+  try { localStorage.setItem(COLLAPSE_KEYS.sidebar, on ? '1' : '0'); } catch (_) {}
+  afterChromeResize();
+}
+
+function setHeaderCollapsed(on) {
+  const hdr = document.querySelector('.site-header');
+  const btn = document.getElementById('headerCollapseBtn');
+  if (!hdr || !btn) return;
+  hdr.classList.toggle('header-collapsed', !!on);
+  btn.textContent = on ? '▼' : '▲';
+  btn.title = on ? 'Show the full header' : 'Collapse the header (more room for the map)';
+  try { localStorage.setItem(COLLAPSE_KEYS.header, on ? '1' : '0'); } catch (_) {}
+  afterChromeResize();
+}
+
+// The frame's size changes on the next layout pass, so wait a frame before
+// re-anchoring anything that measures it.
+function afterChromeResize() {
+  requestAnimationFrame(() => {
+    if (typeof applyMapZoom === 'function') applyMapZoom({ skipGrid: true });
+    if (typeof applyHexGrid === 'function') applyHexGrid();
+  });
+}
+
+function wireCollapsers() {
+  const sb  = document.getElementById('sidebarToggle');
+  const hb  = document.getElementById('headerCollapseBtn');
+  if (sb && !sb._wired) {
+    sb._wired = true;
+    sb.addEventListener('click', () =>
+      setSidebarCollapsed(!document.getElementById('app').classList.contains('sidebar-collapsed')));
+  }
+  if (hb && !hb._wired) {
+    hb._wired = true;
+    hb.addEventListener('click', () =>
+      setHeaderCollapsed(!document.querySelector('.site-header').classList.contains('header-collapsed')));
+  }
+  let saved = {};
+  try {
+    saved = { sidebar: localStorage.getItem(COLLAPSE_KEYS.sidebar) === '1',
+              header:  localStorage.getItem(COLLAPSE_KEYS.header)  === '1' };
+  } catch (_) { saved = {}; }
+  setSidebarCollapsed(!!saved.sidebar);
+  setHeaderCollapsed(!!saved.header);
 }
 
 // ─── MAP ZOOM ────────────────────────────────────────────────────────────────
@@ -2940,6 +3022,7 @@ function build() {
   document.getElementById('hexGridBtn').addEventListener('click',   () => toggleHexGrid());
   document.getElementById('hexGridScale').addEventListener('input', e => setHexScale(e.target.value));
   wireMapZoom();
+  wireCollapsers();
   document.getElementById('mapSwitchBtn').addEventListener('click', e => {
     e.stopPropagation();
     const dd = document.getElementById('mapSwitchDropdown');

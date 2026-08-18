@@ -97,7 +97,74 @@ body {
   display: grid;
   grid-template-columns: 280px 1fr;
   min-height: calc(100vh - 70px);
+  position: relative;   /* anchor for the sidebar toggle */
+  transition: grid-template-columns 0.18s ease;
 }
+
+/* ── COLLAPSIBLE SIDEBAR ───────────────────────────────────────────────────
+   Collapsing sets the grid column to zero rather than hiding the <nav>, so the
+   map reflows into the space instead of leaving a gap. The nav itself is hidden
+   after the transition (visibility) so its contents can't be tabbed into while
+   it is closed. */
+.app.sidebar-collapsed { grid-template-columns: 0 1fr; }
+.app.sidebar-collapsed .sidebar {
+  padding-left: 0; padding-right: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.sidebar-toggle {
+  position: absolute;
+  left: 280px; top: 8px;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: 22px; height: 42px;
+  background: #1c1206;
+  border: 1px solid var(--gold, #c8922a);
+  border-radius: 0 4px 4px 0;
+  color: var(--gold, #c8922a);
+  font-size: 0.8rem; line-height: 1;
+  cursor: url('/art/link.cur'), pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+  transition: left 0.18s ease, background 0.12s;
+}
+.sidebar-toggle:hover { background: #2a1c0a; }
+.app.sidebar-collapsed .sidebar-toggle { left: 0; transform: none; border-radius: 0 4px 4px 0; }
+
+/* ── COLLAPSIBLE HEADER ────────────────────────────────────────────────────
+   Hides the title, subtitle and stats but keeps the bar itself (and its own
+   button) so the header can always be brought back. */
+.header-collapse-btn {
+  /* .header-stats already carries margin-left:auto, so it does the pushing.
+     Ordering the button last keeps it at the far right in both states — when
+     the stats are hidden, this picks up the auto margin instead. */
+  order: 99;
+  margin-left: 0.75rem;
+  background: rgba(200,110,30,0.12);
+  border: 1px solid rgba(200,110,30,0.35);
+  color: var(--gold, #c8922a);
+  width: 26px; height: 26px; border-radius: 3px;
+  font-size: 0.7rem; line-height: 1; padding: 0;
+  cursor: url('/art/link.cur'), pointer;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.header-collapse-btn:hover { background: rgba(200,110,30,0.28); }
+.site-header.header-collapsed { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.site-header.header-collapsed .site-title,
+.site-header.header-collapsed .site-subtitle,
+.site-header.header-collapsed .header-stats { display: none; }
+/* With the stats hidden nothing else pushes right, so the button takes over. */
+.site-header.header-collapsed .header-collapse-btn { margin-left: auto; }
+/* Keep the map name visible while collapsed — it is the one thing worth seeing
+   in a thin bar, and it is what the DM is orienting by. */
+.site-header.header-collapsed .header-map-name {
+  display: block;
+  font-family: 'Cinzel', serif; font-size: 0.8rem;
+  color: var(--gold, #c8922a); letter-spacing: 0.05em;
+}
+.header-map-name { display: none; }
 
 /* ── SIDEBAR ── */
 .sidebar {
