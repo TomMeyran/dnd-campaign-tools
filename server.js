@@ -106,6 +106,10 @@ async function openDb() {
   )`);
   try { db.run("ALTER TABLE town_content ADD COLUMN extra_maps TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
   try { db.run("ALTER TABLE town_state ADD COLUMN lore_notes TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
+  // Which map the DM last had open (0 = the town's own map, 1+ = an extra map).
+  // Stored per town so anyone opening the link lands on the map in play, rather
+  // than always on the town map and having to switch.
+  try { db.run("ALTER TABLE town_state ADD COLUMN active_map INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
 
   db.run(`CREATE TABLE IF NOT EXISTS backgrounds (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1604,13 +1608,14 @@ function loadTown(town) {
     housePositions: safeJson(row.house_pos,    {}),
     locPositions:   safeJson(row.loc_pos,      {}),
     loreNotes:      safeJson(row.lore_notes,   []),
+    activeMap:      Number(row.active_map) || 0,
   };
 }
 
 function saveTown(town, s) {
   db.run(
-    `INSERT OR REPLACE INTO town_state (town, player_vis, npc_edits, npc_schema, house_pos, loc_pos, lore_notes)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO town_state (town, player_vis, npc_edits, npc_schema, house_pos, loc_pos, lore_notes, active_map)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       town,
       JSON.stringify(s.playerVis      || { houses: {}, npcs: {} }),
@@ -1619,6 +1624,9 @@ function saveTown(town, s) {
       JSON.stringify(s.housePositions || {}),
       JSON.stringify(s.locPositions   || {}),
       JSON.stringify(Array.isArray(s.loreNotes) ? s.loreNotes : []),
+      // INSERT OR REPLACE rewrites the whole row, so this must be carried
+      // explicitly or a save that omits it would reset the remembered map.
+      Number.isFinite(+s.activeMap) ? Math.max(0, Math.trunc(+s.activeMap)) : 0,
     ]
   );
   flush();
@@ -2411,12 +2419,30 @@ app.get('/api/town/:town', (req, res) => {
 
 app.post('/api/town/:town', dmOnly, (req, res) => {
   const town = slug(req.params.town);
-  saveTown(town, req.body);
+  // saveTown() rewrites the whole row. Callers that don't know about activeMap
+  // would otherwise reset the remembered map to 0 on every ordinary state save,
+  // so carry the stored value forward when the payload omits it.
+  const body = req.body || {};
+  if (body.activeMap === undefined) body.activeMap = loadTown(town).activeMap;
+  saveTown(town, body);
   const state = loadTown(town);
   state.npcPlayerNotes = getAllPlayerNotes();
   state.npcImages      = getAllNpcImages();
   broadcast(town, state);
   res.json({ ok: true });
+});
+
+// Remember which map the DM has open, so the link opens on the map in play.
+// Kept as its own tiny endpoint rather than riding the full state save: switching
+// maps is frequent, and this way it can't race with a larger in-flight save.
+app.post('/api/town/:town/active-map', dmOnly, (req, res) => {
+  const town = slug(req.params.town);
+  if (!town) return res.status(400).json({ error: 'Invalid town name' });
+  const n = Math.max(0, Math.trunc(Number((req.body || {}).activeMap) || 0));
+  const state = loadTown(town);
+  state.activeMap = n;
+  saveTown(town, state);
+  res.json({ ok: true, activeMap: n });
 });
 
 app.post('/api/town/:town/content', dmOnly, (req, res) => {

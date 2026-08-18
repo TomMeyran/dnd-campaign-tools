@@ -195,7 +195,8 @@ let serverState = {
   npcSchema:      {},
   housePositions: {},
   locPositions:   {},
-  loreNotes:      []
+  loreNotes:      [],
+  activeMap:      0     // which map the DM last had open; see restoreActiveMap()
 };
 let TOWN_SLUG_API = '';
 
@@ -217,11 +218,19 @@ async function initFromServer() {
     serverState.housePositions = data.housePositions || {};
     serverState.locPositions   = data.locPositions   || {};
     serverState.loreNotes      = Array.isArray(data.loreNotes) ? data.loreNotes : [];
+    serverState.activeMap      = Number(data.activeMap) || 0;
     npcPlayerNotes             = data.npcPlayerNotes || {};
     npcImages                  = data.npcImages      || {};
     await loadNpcIdMap();
 
     if (data.content) {
+      // Adopt the remembered map BEFORE applyTownContentFromDB, which loads the
+      // active map's households/locations into the globals — setting it after
+      // would leave the page showing one map's data under another's image.
+      // EXTRA_MAPS isn't populated yet, so the bounds check happens inside
+      // applyTownContentFromDB, which already falls back to 0 for a stale index.
+      const remembered = Number(data.activeMap) || 0;
+      if (remembered > 0) activeMapIndex = remembered;
       applyTownContentFromDB(data.content);
       return true;
     } else {
@@ -1936,8 +1945,20 @@ function switchToMap(index) {
   applyMapImage();
   updateMapTitleUI();
   rebuildContent();
+  rememberActiveMap();
   const dd = document.getElementById('mapSwitchDropdown');
   if (dd) dd.style.display = 'none';
+}
+
+// Persist which map is open so the next person to follow the link lands on the
+// map in play. DM only: a player switching maps must not move everyone else.
+function rememberActiveMap() {
+  if (!IS_DM) return;
+  serverState.activeMap = activeMapIndex;
+  fetch(`/api/town/${TOWN_SLUG_API}/active-map`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ activeMap: activeMapIndex })
+  }).catch(() => {});
 }
 
 function updateMapTitleUI() {
