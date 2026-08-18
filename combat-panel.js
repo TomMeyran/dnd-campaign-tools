@@ -184,6 +184,64 @@
       .catch(function () { _addOpen = false; render(); });
   }
 
+  /* ── "group wolf 3" in the search box ────────────────────────────────────────
+     Typing a query that starts with "group" switches the picker into pack mode: the
+     matching template spawns a GROUP sheet instead of a single monster. A trailing
+     number is the size; without one the DM is asked. Everything after "group" and
+     before the optional count is the monster name, so "group dire wolf 4" works. */
+  function parseGroupQuery(raw) {
+    var m = String(raw || '').trim().match(/^group\b\s*(.*)$/i);
+    if (!m) return null;
+    var rest = m[1].trim();
+    var count = null;
+    var num = rest.match(/\s+(\d+)$/);           // trailing count, e.g. "wolf 3"
+    if (num) { count = parseInt(num[1], 10); rest = rest.slice(0, num.index).trim(); }
+    return { name: rest, count: count };
+  }
+
+  // Spawn a pack and put it in the order as ONE entry. Each member rolls its own
+  // initiative (the group's score is the average of those, floored - see the panel's
+  // groupInitiative), its own HP comes from the server's hit-dice roll.
+  function spawnGroupAndAdd(t, count, item) {
+    if (item && item.classList.contains('cp-add-busy')) return;
+    if (item) item.classList.add('cp-add-busy');
+    fetch('/api/monster-templates/' + encodeURIComponent(t.templateId) + '/spawn-group', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: count })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) throw new Error((d && d.error) || 'spawn failed');
+        if (state.combatants.some(function (c) { return c.npcId === d.npcId; })) return;
+        // Roll each member separately, so the pack's average is built from real rolls
+        // and the per-member table shows what each one got.
+        var initMod = abilityMod((t && t.ms_dex) || 0);
+        var members = (d.members || []).map(function (m) {
+          var roll = 1 + Math.floor(Math.random() * 20);
+          return Object.assign({}, m, { init: roll + initMod });
+        });
+        // The pack's score is the average of the members' rolls, floored — the same rule
+        // the server applies in groupInitiative(). Computed here too so the entry sorts
+        // into the right slot immediately, before the state round-trip.
+        var scores = members.map(function (m) { return +m.init; });
+        var avg = scores.length ? Math.floor(scores.reduce(function (a, b) { return a + b; }, 0) / scores.length) : null;
+        var entry = {
+          npcId: d.npcId, name: d.name + ' ×' + d.count, init: avg,
+          hp: null, hpMax: null, isPlayer: false, conditions: [], attacks: [],
+          isGroup: true, expanded: false, members: members
+        };
+        state.combatants.push(entry);
+        if (window.DiceRoll) DiceRoll.emit({
+          who: d.name + ' ×' + d.count, action: 'Initiative (pack enters combat)',
+          total: avg,
+          detail: members.map(function (m) { return m.init; }).join(', '),
+          extra: 'Average of ' + members.length + ' rolls, rounded down', hidden: true
+        });
+        sortCombat(); _addOpen = false; _addQ = ''; render(); saveState();
+      })
+      .catch(function () { if (item) item.classList.remove('cp-add-busy'); });
+  }
+
   // The picker: existing sheets first, then monster templates (which spawn a fresh
   // monster, so a wandering wolf can be dropped into the fight without leaving the map).
   var _addQ = '';
@@ -195,7 +253,9 @@
 
     var search = document.createElement('input');
     search.className = 'cp-add-search'; search.id = 'cp-add-search';
-    search.type = 'text'; search.placeholder = 'Search creatures…'; search.value = _addQ;
+    search.type = 'text'; search.value = _addQ;
+    search.placeholder = 'Search — or "group wolf 3"';
+    search.title = 'Type a name to add one creature, or "group <monster> [count]" to add a pack.';
     search.addEventListener('input', function () {
       _addQ = search.value;
       var box = wrap.querySelector('.cp-add-results');
@@ -231,9 +291,49 @@
 
   function fillAddResults(box, inHere) {
     if (!_addSheets) return;
-    var q = (_addQ || '').toLowerCase().trim();
+    var box_q = (_addQ || '').toLowerCase().trim();
     box.innerHTML = '';
     var n = 0;
+
+    // "group <monster> [count]" → pack mode: only templates match, and picking one
+    // spawns a group rather than a single monster.
+    var grp = parseGroupQuery(_addQ);
+    if (grp) {
+      var gq = grp.name.toLowerCase();
+      var hits = (_addSheets.templates || []).filter(function (t) {
+        return !gq || (t.name || '').toLowerCase().indexOf(gq) >= 0;
+      });
+      box.appendChild(elText('div', 'cp-add-group',
+        grp.count ? ('Add a group of ' + grp.count) : 'Add a group — pick the monster'));
+      if (!gq) {
+        box.appendChild(elText('div', 'cp-add-hint', 'Type a monster name after "group".'));
+        return;
+      }
+      hits.slice(0, 60).forEach(function (t) {
+        var it = document.createElement('div');
+        it.className = 'cp-add-item cp-add-tpl';
+        it.innerHTML = '<span class="cp-add-name"></span><span class="cp-add-kind"></span>';
+        it.querySelector('.cp-add-name').textContent = t.name || '(unnamed)';
+        it.querySelector('.cp-add-kind').textContent = grp.count ? ('×' + grp.count) : 'group';
+        it.addEventListener('click', function () {
+          var c = grp.count;
+          if (!c) {
+            // No count typed — ask. The server clamps to 2..60; mirror that here so the
+            // prompt rejects nonsense rather than silently correcting it.
+            var ans = window.prompt('How many ' + (t.name || 'monsters') + ' in the group?', '4');
+            if (ans === null) return;                     // cancelled
+            c = parseInt(ans, 10);
+            if (!c || c < 2 || c > 60) { window.alert('Enter a number between 2 and 60.'); return; }
+          }
+          spawnGroupAndAdd(t, c, it);
+        });
+        box.appendChild(it);
+      });
+      if (!hits.length) box.appendChild(elText('div', 'cp-add-hint', 'No monster matches "' + grp.name + '".'));
+      return;
+    }
+
+    var q = box_q;
 
     /* Two sections, each with a heading. An already-spawned monster shows up as a SHEET
        here and as its TEMPLATE below - same name, different meaning (add this creature /
