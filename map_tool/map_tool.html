@@ -2681,7 +2681,14 @@ function frameRenderSize() {
   if (!frame) return null;
   const rect = frame.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
-  return { w: rect.width, h: rect.height };
+  // getBoundingClientRect() reports the size AFTER the map-zoom transform, but
+  // tokens and the grid overlay are children of the element being transformed —
+  // they are laid out in UNSCALED pixels and the browser scales them with the
+  // wrapper. Feeding them zoomed sizes applied the zoom twice, so tokens drifted
+  // off their hexes as soon as the map was zoomed. Divide it back out here, in
+  // the one function every size calculation goes through.
+  const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+  return { w: rect.width / z, h: rect.height / z };
 }
 
 // The DISPLAYED image rectangle inside the frame, in frame-relative px. The frame paints the
@@ -2792,8 +2799,12 @@ function wireTokenInteract(el, inst, pt) {
     if (!moved) return;
     // Snap the drop point to the nearest hex cell, update locally, and send ONE message.
     // pixelToHex expects IMAGE-box-relative px, so subtract the letterbox offset first.
+    // The pointer delta is in SCREEN px; mapImageBox() and pixelToHex() work in the
+    // frame's unscaled coordinates, so divide the zoom back out before combining them.
     const box = mapImageBox() || { left: 0, top: 0 };
-    const px = ev.clientX - rect.left - box.left, py = ev.clientY - rect.top - box.top;
+    const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+    const px = (ev.clientX - rect.left) / z - box.left;
+    const py = (ev.clientY - rect.top)  / z - box.top;
     const cell = pixelToHex(px, py);
     inst.q = cell.q; inst.r = cell.r;
     const pct = hexToPct(inst.q, inst.r);
@@ -2811,9 +2822,11 @@ function wireTokenInteract(el, inst, pt) {
       const tokRect = el.getBoundingClientRect();
       const cx = tokRect.left + tokRect.width / 2, cy = tokRect.top + tokRect.height / 2;
       const onMove = e => {
-        // Drag distance is a screen measurement, so snap against the cell's SCREEN size.
+        // hexCellPx() is in the frame's unscaled coordinates; the pointer distance
+        // is in screen px, so divide the map zoom out before comparing them.
         const cell = hexCellPx();
-        const dist = Math.max(Math.abs(e.clientX - cx), Math.abs(e.clientY - cy)) * 2;   // full width
+        const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+        const dist = Math.max(Math.abs(e.clientX - cx), Math.abs(e.clientY - cy)) * 2 / z;   // full width
         const hexes = Math.max(1, Math.min(6, Math.round(dist / cell)));
         el.style.width = (hexes * cell) + 'px';
         el.style.height = (hexes * cell) + 'px';

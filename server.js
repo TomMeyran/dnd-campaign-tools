@@ -2228,12 +2228,24 @@ async function atomicWriteFile(b64data, tmpPath, finalPath) {
 
 function deleteFile(url, dir, prefix) {
   if (!url) return;
+  // Never delete monster art. Files under npcs/monsters/ are placed there by the
+  // DM and are SHARED — one file backs a template and every monster spawned from
+  // it — so removing a portrait from one sheet must not destroy the picture the
+  // others still use. Character and NPC portraits in npcs/images/ belong to a
+  // single sheet and are deleted normally.
+  if (isProtectedArt(url)) return;
   const basename = path.basename(String(url).split('?')[0]);
   if (!basename.startsWith(prefix)) return;
   try {
     const full = path.join(dir, basename);
     if (fs.existsSync(full)) fs.unlinkSync(full);
   } catch(_) {}
+}
+
+// Art that must survive any "remove the portrait" action, wherever it is called
+// from. One predicate so the rule cannot be forgotten at a new call site.
+function isProtectedArt(url) {
+  return /^\/npcs\/monsters\//.test(String(url || '').split('?')[0]);
 }
 
 function deleteImageFile(imageUrl) {
@@ -3064,14 +3076,15 @@ app.post('/api/monster-templates/:id/image', dmOnly, async (req, res) => {
   data.image = imagePath + '?v=' + Date.now();
   dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
   flush();
-  // Only remove the old file once the row is saved, and never one still in use
-  // by a spawned sheet (those copied the path, so the file must survive).
-  // NOTE: no deletion here on purpose. The filename is derived from the monster,
-  // so a re-upload overwrites the same file and there is nothing orphaned. And
-  // npcs/monsters/ holds art the DM placed by hand — deleting by an empty prefix
-  // would make every file in it fair game, which is not a risk worth taking for
-  // a folder the DM curates.
-  void oldImage;
+  // The new file is in npcs/monsters/ and its name is derived from the monster,
+  // so a re-upload overwrites in place and orphans nothing. If the template was
+  // previously pointing at a per-template upload under npcs/images/, that one IS
+  // now unused and gets cleaned up — deleteFile() refuses anything in
+  // npcs/monsters/, so this can never remove curated art.
+  if (oldImage && !isProtectedArt(oldImage)) {
+    const stillUsed = dbGetAll('SELECT npc_id FROM npc_sheets WHERE image = ?', [oldImage]).length;
+    if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
+  }
   res.json({ ok: true, image: imagePath });
 });
 
@@ -3085,13 +3098,12 @@ app.post('/api/monster-templates/:id/image-delete', dmOnly, (req, res) => {
   delete data.image;
   dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
   flush();
-  // Only clear the reference. Files under npcs/monsters/ are art the DM put
-  // there deliberately and are shared between a template and every monster
-  // spawned from it, so "remove the portrait" means "stop pointing at it",
-  // not "delete the picture". Legacy uploads that still live in npcs/images/
-  // are cleaned up as before, since those were generated per-template.
-  if (oldImage && /^\/npcs\/images\//.test(oldImage)) {
-    const stillUsed = dbGetAll("SELECT npc_id FROM npc_sheets WHERE image = ?", [oldImage]).length;
+  // For monster art this only clears the reference — deleteFile() refuses
+  // anything under npcs/monsters/, because one file backs the template and every
+  // monster spawned from it. A legacy per-template upload in npcs/images/ is
+  // deleted normally once nothing else points at it.
+  if (oldImage) {
+    const stillUsed = dbGetAll('SELECT npc_id FROM npc_sheets WHERE image = ?', [oldImage]).length;
     if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
   }
   res.json({ ok: true });
