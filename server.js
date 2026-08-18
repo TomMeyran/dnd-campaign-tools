@@ -12,9 +12,16 @@ const DM_KEY_VALUE = DM_KEY || '';
 // DB lives next to the map tool content so existing game state is preserved.
 const DB_FILE  = path.join(__dirname, 'nocropi map tool', 'map_data.db');
 
-// NPC images are stored in npcs/images/
-const IMAGES_DIR = path.join(__dirname, 'npcs', 'images');
-if (!fs.existsSync(IMAGES_DIR)) fs.mkdirSync(IMAGES_DIR, { recursive: true });
+// Portraits are split by what they depict:
+//   npcs/images/   — characters and NPCs (one portrait per sheet)
+//   npcs/monsters/ — monster art, which is reused: a template's default picture
+//                    and every monster spawned from it share one file.
+// Keeping them apart means a monster picture is findable by name rather than
+// buried among hundreds of npcimg_* files.
+const IMAGES_DIR   = path.join(__dirname, 'npcs', 'images');
+const MONSTERS_DIR = path.join(__dirname, 'npcs', 'monsters');
+if (!fs.existsSync(IMAGES_DIR))   fs.mkdirSync(IMAGES_DIR,   { recursive: true });
+if (!fs.existsSync(MONSTERS_DIR)) fs.mkdirSync(MONSTERS_DIR, { recursive: true });
 
 // Note attachments (images / PDFs) are stored in npcs/attachments/
 const ATTACH_DIR = path.join(__dirname, 'npcs', 'attachments');
@@ -3036,14 +3043,15 @@ app.post('/api/monster-templates/:id/image', dmOnly, async (req, res) => {
   const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [id]);
   if (!row) return res.status(404).json({ error: 'No such template' });
 
-  const origStem = filename
-    ? path.basename(filename, path.extname(filename))
-        .toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'portrait'
-    : 'portrait';
-  const fname     = 'npcimg_mt_' + origStem + '_' + Date.now() + ext;
-  const imagePath = `/npcs/images/${fname}`;
-  const filePath  = path.join(IMAGES_DIR, fname);
-  const tmpPath   = path.join(IMAGES_DIR, '.upload_' + fname + '.' + process.pid + '.part');
+  // Monster art lives in npcs/monsters/ and is named after the creature rather
+  // than the uploaded file, so the folder stays browsable ("wolf.png", not
+  // "npcimg_mt_img_20260818.png"). The template id is already a slug of the name.
+  const stem = String(row.template_id).replace(/^(?:srd|book|custom)_/, '')
+                 .replace(/[^a-z0-9_]/g, '').slice(0, 60) || 'monster';
+  const fname     = stem + ext;
+  const imagePath = `/npcs/monsters/${fname}`;
+  const filePath  = path.join(MONSTERS_DIR, fname);
+  const tmpPath   = path.join(MONSTERS_DIR, '.upload_' + fname + '.' + process.pid + '.part');
 
   const err = await atomicWriteFile(b64data, tmpPath, filePath);
   if (err === 'empty') return res.status(400).json({ error: 'Empty image' });
@@ -3051,15 +3059,19 @@ app.post('/api/monster-templates/:id/image', dmOnly, async (req, res) => {
 
   const data = safeJson(row.data, {});
   const oldImage = data.image || null;
-  data.image = imagePath;
+  // Cache-bust: the filename is stable per monster, so a replaced picture would
+  // otherwise keep showing the old one from the browser cache.
+  data.image = imagePath + '?v=' + Date.now();
   dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
   flush();
   // Only remove the old file once the row is saved, and never one still in use
   // by a spawned sheet (those copied the path, so the file must survive).
-  if (oldImage && path.basename(oldImage.split('?')[0]) !== fname) {
-    const stillUsed = dbGetAll("SELECT npc_id FROM npc_sheets WHERE image = ?", [oldImage]).length;
-    if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
-  }
+  // NOTE: no deletion here on purpose. The filename is derived from the monster,
+  // so a re-upload overwrites the same file and there is nothing orphaned. And
+  // npcs/monsters/ holds art the DM placed by hand — deleting by an empty prefix
+  // would make every file in it fair game, which is not a risk worth taking for
+  // a folder the DM curates.
+  void oldImage;
   res.json({ ok: true, image: imagePath });
 });
 
@@ -3073,7 +3085,12 @@ app.post('/api/monster-templates/:id/image-delete', dmOnly, (req, res) => {
   delete data.image;
   dbWrite('UPDATE monster_templates SET data = ? WHERE template_id = ?', [JSON.stringify(data), id]);
   flush();
-  if (oldImage) {
+  // Only clear the reference. Files under npcs/monsters/ are art the DM put
+  // there deliberately and are shared between a template and every monster
+  // spawned from it, so "remove the portrait" means "stop pointing at it",
+  // not "delete the picture". Legacy uploads that still live in npcs/images/
+  // are cleaned up as before, since those were generated per-template.
+  if (oldImage && /^\/npcs\/images\//.test(oldImage)) {
     const stillUsed = dbGetAll("SELECT npc_id FROM npc_sheets WHERE image = ?", [oldImage]).length;
     if (!stillUsed) deleteFile(oldImage, IMAGES_DIR, 'npcimg_');
   }
@@ -3251,20 +3268,66 @@ app.delete('/api/npc-sheet/:id', dmOnly, (req, res) => {
 
 // List templates (metadata only — the full stat block is fetched on spawn). DM only: this is
 // prep material, and players have no use for it.
+/* Find art for a monster in npcs/monsters/ by NAME, so dropping "wolf.png" into
+   that folder is all it takes — no upload step, no database edit.
+   Matches "Adult Red Dragon" against adult_red_dragon.png, adult-red-dragon.jpg,
+   adultreddragon.webp and so on. An explicit data.image always wins. */
+const MONSTER_ART_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+let _monsterArtCache = { at: 0, byKey: new Map() };
+
+function monsterArtIndex() {
+  // Cheap re-read: the folder is small and this only refreshes every 5s.
+  if (Date.now() - _monsterArtCache.at < 5000) return _monsterArtCache.byKey;
+  const byKey = new Map();
+  try {
+    fs.readdirSync(MONSTERS_DIR).forEach(f => {
+      const ext = path.extname(f).toLowerCase();
+      if (!MONSTER_ART_EXTS.includes(ext)) return;
+      const key = path.basename(f, path.extname(f)).toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (key && !byKey.has(key)) byKey.set(key, f);
+    });
+  } catch (_) { /* folder may not exist yet */ }
+  _monsterArtCache = { at: Date.now(), byKey };
+  return byKey;
+}
+
+function monsterArtFor(name, templateId) {
+  const idx = monsterArtIndex();
+  const keys = [];
+  if (name) keys.push(String(name).toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if (templateId) keys.push(String(templateId).replace(/^(?:srd|book|custom)_/, '').replace(/[^a-z0-9]/g, ''));
+  for (const k of keys) {
+    if (k && idx.has(k)) return '/npcs/monsters/' + idx.get(k);
+  }
+  return '';
+}
+
 app.get('/api/monster-templates', dmOnly, (req, res) => {
-  const rows = dbGetAll('SELECT template_id, name, source, cr, type, size FROM monster_templates ORDER BY name');
-  res.json({ templates: rows.map(r => ({
-    templateId: r.template_id, name: r.name, source: r.source, cr: r.cr, type: r.type, size: r.size
-  })) });
+  const rows = dbGetAll('SELECT template_id, name, source, cr, type, size, data FROM monster_templates ORDER BY name');
+  res.json({ templates: rows.map(r => {
+    const d = safeJson(r.data, {});
+    return {
+      templateId: r.template_id, name: r.name, source: r.source, cr: r.cr, type: r.type, size: r.size,
+      // Stored image first; otherwise a file in npcs/monsters/ named after the monster.
+      image: d.image || monsterArtFor(r.name, r.template_id) || null
+    };
+  }) });
 });
 
 // One template, including its full stat block.
 app.get('/api/monster-templates/:id', dmOnly, (req, res) => {
   const row = dbGetOne('SELECT * FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
   if (!row) return res.status(404).json({ error: 'No such template' });
+  const data = safeJson(row.data, {});
+  // Surface art found by filename so the editor shows it, without writing it to
+  // the row — the file on disk stays the single source of truth.
+  if (!data.image) {
+    const found = monsterArtFor(row.name, row.template_id);
+    if (found) { data.image = found; data._imageFromFolder = true; }
+  }
   res.json({ template: {
     templateId: row.template_id, name: row.name, source: row.source,
-    cr: row.cr, type: row.type, size: row.size, data: safeJson(row.data, {})
+    cr: row.cr, type: row.type, size: row.size, data
   } });
 });
 
@@ -3309,7 +3372,7 @@ app.post('/api/monster-templates/:id/spawn', dmOnly, (req, res) => {
     // The template's portrait becomes this monster's starting portrait. It is a
     // COPY of the path, not a link, so changing either one later leaves the other
     // alone — the DM can give this individual its own art.
-    image: data.image || null,
+    image: data.image || monsterArtFor(row.name, row.template_id) || null,
     location: String((req.body && req.body.location) || ''),
     premises: '',
     inParty: false,
@@ -3349,7 +3412,9 @@ app.post('/api/monster-templates/:id/spawn-group', dmOnly, (req, res) => {
   saveNpcSheet(npcId, {
     name: `${base} (group of ${count})`,
     type: 'monster',
-    image: data.image || null,   // template art becomes the pack's default (a copy)
+    // Template art (or a matching file in npcs/monsters/) becomes the pack's
+    // default. It is a copy of the path, so members can be given their own.
+    image: data.image || monsterArtFor(row.name, row.template_id) || null,
     location: String((req.body && req.body.location) || ''),
     premises: '', inParty: false,
     charData: {},
