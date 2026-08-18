@@ -826,6 +826,10 @@
     ingest: ingest,
     getState: () => state,
     render: render,
+    // Add a creature to the initiative order from outside the panel (the map tool's
+    // token right-click uses this), rolling its initiative like the "+ Add" picker does.
+    addCombatant: addCombatantById,
+    hasCombatant: function (npcId) { return state.combatants.some(function (c) { return c.npcId === npcId; }); },
     _internal: { normalize, sortCombat, step, startCombat, endCombat, removeCombatant, isLiving, attacksSubject }
   });
 

@@ -2972,6 +2972,57 @@ function sizeTokenEl(el, hexes) {
   return hexW;
 }
 
+// Right-click menu for a token: Remove (no confirm - it only takes the token off this
+// map, the sheet and the pool token are untouched) and Initiative (adds it to the order
+// and rolls, via the shared combat panel so the roll matches the "+ Add" picker exactly).
+let _tokenMenuEl = null;
+function closeTokenMenu() {
+  if (_tokenMenuEl) { _tokenMenuEl.remove(); _tokenMenuEl = null; }
+  window.removeEventListener('pointerdown', _onTokenMenuAway, true);
+  window.removeEventListener('keydown', _onTokenMenuKey, true);
+}
+function _onTokenMenuAway(ev) { if (_tokenMenuEl && !_tokenMenuEl.contains(ev.target)) closeTokenMenu(); }
+function _onTokenMenuKey(ev) { if (ev.key === 'Escape') closeTokenMenu(); }
+
+function openTokenMenu(x, y, inst, pt) {
+  closeTokenMenu();
+  const npcId = pt.npcId;
+  const CP = window.CombatPanel;
+  const inCombat = !!(CP && typeof CP.hasCombatant === 'function' && CP.hasCombatant(npcId));
+
+  const menu = document.createElement('div');
+  menu.className = 'token-menu';
+  menu.innerHTML = `<div class="token-menu-name">${escHtml(pt.name || 'Token')}</div>`;
+
+  const initBtn = document.createElement('button');
+  initBtn.type = 'button';
+  initBtn.className = 'token-menu-item';
+  initBtn.textContent = inCombat ? 'Already in initiative' : 'Initiative';
+  initBtn.disabled = inCombat || !CP || typeof CP.addCombatant !== 'function';
+  initBtn.addEventListener('click', () => {
+    CP.addCombatant(npcId, pt.name);
+    closeTokenMenu();
+  });
+  menu.appendChild(initBtn);
+
+  const rmBtn = document.createElement('button');
+  rmBtn.type = 'button';
+  rmBtn.className = 'token-menu-item token-menu-danger';
+  rmBtn.textContent = 'Remove';
+  rmBtn.addEventListener('click', () => { removeTokenFromMap(inst.poolId); closeTokenMenu(); });
+  menu.appendChild(rmBtn);
+
+  document.body.appendChild(menu);
+  // Keep the menu on screen when the token is near the right/bottom edge.
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, window.innerWidth  - r.width  - 8) + 'px';
+  menu.style.top  = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+  _tokenMenuEl = menu;
+  // Capture phase, so a click on the map behind the menu closes it before anything else.
+  window.addEventListener('pointerdown', _onTokenMenuAway, true);
+  window.addEventListener('keydown', _onTokenMenuKey, true);
+}
+
 // ── drag (local 60fps) + drop (snap + one network message), and corner resize.
 let _tokenDrag = null;   // { el, inst, startX, startY, moved }
 function wireTokenInteract(el, inst, pt) {
@@ -2981,7 +3032,8 @@ function wireTokenInteract(el, inst, pt) {
   if (IS_DM) {
     el.addEventListener('contextmenu', ev => {
       ev.preventDefault();
-      if (confirm('Remove "' + (pt.name || 'token') + '" from this map?')) removeTokenFromMap(inst.poolId);
+      ev.stopPropagation();
+      openTokenMenu(ev.clientX, ev.clientY, inst, pt);
     });
   }
 
