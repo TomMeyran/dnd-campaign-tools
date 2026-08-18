@@ -3534,11 +3534,18 @@ app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
     hasMonsterSection: true,
     notes: [], playerNotes: [],
   });
+  // Read the pack's score BEFORE marking the member as split: groupInitiative() ignores
+  // split-off members, so afterwards it returns the pack's NEW average, not the one this
+  // monster was acting on.
+  const groupInit = groupInitiative(group);
   member.splitNpcId = newId;
 
-  // The split member becomes its own combatant, keeping its HP, conditions and init.
+  // The split member becomes its own combatant, keeping its HP and conditions. It takes
+  // the GROUP's initiative, not its own member roll: it was acting on the pack's turn a
+  // moment ago and splitting shouldn't move it elsewhere in the order.
   combatState.combatants.push(sanitizeCombatant({
-    npcId: newId, name: member.name, init: member.init,
+    npcId: newId, name: member.name,
+    init: (groupInit === null || groupInit === undefined) ? member.init : groupInit,
     hp: member.hp, hpMax: member.hpMax, isPlayer: false,
     conditions: member.conditions, attacks: []
   }));

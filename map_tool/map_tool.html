@@ -2816,6 +2816,74 @@ function sizeToHexes(size) {
   return SIZE_HEXES[k] || 1;   // unknown or blank size → 1 hex
 }
 
+// Neighbours of an offset-coordinate hex. Row parity shifts the diagonals (see
+// hexToPixel: even rows are offset by half a cell), so the diagonal deltas differ
+// between odd and even rows.
+function hexNeighbors(q, r) {
+  // hexToPixel offsets EVEN rows by half a cell, so an even row's diagonal
+  // neighbours sit at dq 0/+1 and an odd row's at dq -1/0.
+  const odd = (r & 1) === 1;
+  const d = odd
+    ? [[1, 0], [-1, 0], [-1, -1], [0, -1], [-1, 1], [0, 1]]
+    : [[1, 0], [-1, 0], [0, -1], [1, -1], [0, 1], [1, 1]];
+  return d.map(([dq, dr]) => ({ q: q + dq, r: r + dr }));
+}
+
+// Find a free cell for a token that is being placed NEXT TO another one (a split
+// monster stepping out of its pack). Searches outward ring by ring and returns the
+// first cell no token already occupies, so splits don't stack on top of each other.
+// Falls back to the origin cell if everything nearby is taken.
+function findFreeCellNear(q, r, maxRings) {
+  const taken = new Set(mapTokens().map(t => t.q + ',' + t.r));
+  let frontier = [{ q, r }];
+  const seen = new Set([q + ',' + r]);
+  for (let ring = 0; ring < (maxRings || 4); ring++) {
+    const next = [];
+    for (const cell of frontier) {
+      for (const nb of hexNeighbors(cell.q, cell.r)) {
+        const k = nb.q + ',' + nb.r;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (!taken.has(k)) return nb;   // first free cell wins
+        next.push(nb);
+      }
+    }
+    frontier = next;
+  }
+  return { q, r };
+}
+
+// Drop a token for a creature that just split off a group, beside the pack's token.
+// No-op when the group has no token on this map — the split still happens in the
+// tracker, it just has nothing to stand next to here.
+function placeSplitToken(groupNpcId, newNpcId, name, image, sizeHexes) {
+  if (!IS_DM) return false;
+  const groupPt = tokenPool.find(t => t.npcId === groupNpcId);
+  if (!groupPt) return false;
+  const groupInst = mapTokens().find(t => t.poolId === groupPt.id);
+  if (!groupInst) return false;
+
+  let pt = tokenPool.find(t => t.npcId === newNpcId);
+  if (!pt) {
+    pt = {
+      id: 'tok_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      npcId: newNpcId, name: name || 'Token',
+      image: image || groupPt.image || '',
+      defaultSizeHexes: sizeHexes || groupPt.defaultSizeHexes || 1
+    };
+    tokenPool.push(pt);
+    saveTokenPool();
+  }
+  const spot = findFreeCellNear(groupInst.q, groupInst.r, 4);
+  const tokens = mapTokens();
+  let inst = tokens.find(t => t.poolId === pt.id);
+  if (!inst) { inst = { poolId: pt.id, q: spot.q, r: spot.r, sizeHexes: pt.defaultSizeHexes || 1 }; tokens.push(inst); }
+  else { inst.q = spot.q; inst.r = spot.r; }
+  saveLocMap();
+  renderTokens();
+  return true;
+}
+
 // Create the pool token for this sheet (if new) + drop an instance at the map centre.
 // Control isn't stored on the token — it's derived live from the sheet's player assignment
 // (canControlToken/canEditCharacter), so re-assigning a character updates control automatically.

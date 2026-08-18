@@ -390,6 +390,38 @@
       .catch(function () { it.classList.remove('cp-add-busy'); });
   }
 
+  /* Split one monster out of a pack. The server does the real work (creates the
+     standalone sheet, copies the member's CURRENT hp/hpMax and initiative onto the new
+     combatant, and marks the member splitNpcId so the pack drops by one) - so the HP
+     genuinely moves rather than being duplicated. Here we pick which member leaves and,
+     on the map, drop its token beside the pack's.
+
+     Which member: the healthiest one still standing. Splitting the nearly-dead one is
+     rarely what the DM wants, and it keeps the pack's remaining HP predictable. */
+  function splitFromGroup(c) {
+    if (!IS_DM || !c || !c.isGroup) return;
+    const pool = (c.members || []).filter(m => !m.splitNpcId && !(m.hp !== null && m.hp !== undefined && m.hp <= 0));
+    if (pool.length < 2) return;   // never empty the pack entirely
+    const pick = pool.slice().sort((a, b) => (b.hp ?? 0) - (a.hp ?? 0))[0];
+    fetch('/api/combat/group/' + encodeURIComponent(c.npcId) + '/split', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: pick.id })
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (!d || !d.ok) return;
+        // On the map tool, give the new monster a token next to the pack's.
+        if (typeof window.placeSplitToken === 'function') {
+          window.placeSplitToken(c.npcId, d.npcId, pick.name, null, null);
+        }
+        if (window.DiceRoll) DiceRoll.emit({
+          who: pick.name, action: 'Splits from the pack',
+          total: pick.init, detail: (pick.hp ?? '?') + ' HP', extra: null, hidden: true
+        });
+      })
+      .catch(() => {});
+  }
+
   function startCombat() {
     if (!IS_DM) return;
     // Add the party first, THEN check whether there is anything to run.
@@ -562,6 +594,15 @@
       row.appendChild(hpEl);
 
       if (IS_DM) {
+        // Split one monster out of the pack: it becomes its own combatant (same
+        // initiative, carrying its own HP) and the pack drops by one.
+        if (grp && grp.living > 1) {
+          const sp = document.createElement('button');
+          sp.className = 'cp-split'; sp.textContent = '⤴'; 
+          sp.title = 'Split one ' + c.name.replace(/\s*×\d+$/, '') + ' out of the pack';
+          sp.addEventListener('click', ev => { ev.stopPropagation(); splitFromGroup(c); });
+          row.appendChild(sp);
+        }
         const rm = document.createElement('button'); rm.className = 'cp-remove'; rm.textContent = '✕'; rm.title = 'Remove from combat';
         rm.addEventListener('click', () => removeCombatant(c.npcId));
         row.appendChild(rm);
@@ -993,6 +1034,7 @@
     '.cp-row.cp-active .cp-name{color:#fff6d8}',
     '.cp-hp{font-size:.66rem;color:#9a8a5a;font-variant-numeric:tabular-nums;white-space:nowrap}.cp-hp.cp-hp-zero{color:#d08070}',
     '.cp-remove{background:none;border:none;color:#8a6a4a;cursor:url(\'/art/link.cur\'), pointer;font-size:.85rem;line-height:1;opacity:.6;padding:0 2px}.cp-remove:hover{opacity:1;color:#d08070}',
+    '.cp-split{background:none;border:none;color:#8a7a4a;cursor:url(\'/art/link.cur\'), pointer;font-size:.85rem;line-height:1;opacity:.6;padding:0 2px}.cp-split:hover{opacity:1;color:#e0c070}',
     // DM attacks panel: one collapsible row per NPC/monster, closed by default.
     '.cp-atk-row{border:1px solid #34220f;border-radius:4px;background:#1a1108;overflow:hidden}',
     '.cp-atk-row+.cp-atk-row{margin-top:4px}',
