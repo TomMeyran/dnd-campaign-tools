@@ -89,11 +89,41 @@
     } while (!isLiving(state.combatants[idx]) && guard <= n);
     state.activeIdx = idx; render(); saveState();
   }
+  /* Pull every party member into the order, exactly as the NPC tool's Start does.
+     Without this the panel bailed on an empty list, so pressing Start in the map
+     tool appeared to do nothing at all — the players were never added.
+
+     Players enter with no score (init = null) and sort to the bottom until each
+     rolls their own Initiative, which sets it and reorders. HP is left null here:
+     this panel has no sheet open to read it from, and the per-combatant endpoint
+     fills it in as soon as a player's sheet syncs. */
+  function autoIncludePlayers() {
+    return fetch('/api/npc-sheets', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var added = 0;
+        (d.sheets || []).filter(function (s) { return s.inParty; }).forEach(function (s) {
+          if (state.combatants.some(function (c) { return c.npcId === s.npcId; })) return;
+          state.combatants.push({
+            npcId: s.npcId, name: s.name || 'Player', init: null,
+            hp: null, hpMax: null, isPlayer: true, conditions: [], attacks: []
+          });
+          added++;
+        });
+        return added;
+      })
+      .catch(function () { return 0; });
+  }
+
   function startCombat() {
-    if (!IS_DM || !state.combatants.length) return;
-    sortCombat(); state.active = true; state.round = 1; state.activeIdx = 0;
-    if (state.combatants[0] && state.combatants[0].hp !== null && state.combatants[0].hp <= 0) step(1);
-    render(); saveState();
+    if (!IS_DM) return;
+    // Add the party first, THEN check whether there is anything to run.
+    autoIncludePlayers().then(function () {
+      if (!state.combatants.length) { render(); return; }
+      sortCombat(); state.active = true; state.round = 1; state.activeIdx = 0;
+      if (state.combatants[0] && state.combatants[0].hp !== null && state.combatants[0].hp <= 0) step(1);
+      render(); saveState();
+    });
   }
   function endCombat() { if (!IS_DM) return; state.active = false; render(); saveState(); }
   function removeCombatant(npcId) {
