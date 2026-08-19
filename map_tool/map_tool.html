@@ -3042,9 +3042,9 @@ function beginTokenPlacement(pt) {
     '</div>' +
     `<div class="map-token-name">${escHtml(pt.name || '')}</div>`;
   frame.appendChild(ghost);
-  sizeTokenEl(ghost, pt.defaultSizeHexes || 1);
+  sizeTokenEl(ghost, pt.defaultSizeHexes || 1, 0);
 
-  _placing = { pt, ghost };
+  _placing = { pt, ghost, lastRow: 0 };
   document.body.classList.add('placing-token');
   showPlacingHint(pt.name || 'token');
 
@@ -3072,6 +3072,12 @@ function _onPlaceMove(ev) {
   const pct = hexToPct(cell.q, cell.r);
   _placing.ghost.style.left = pct.x + '%';
   _placing.ghost.style.top  = pct.y + '%';
+  // A multi-hex shape differs between odd and even rows, so re-shape the ghost
+  // whenever it crosses one — otherwise the preview lies about what it will cover.
+  if (cell.r !== _placing.lastRow) {
+    _placing.lastRow = cell.r;
+    sizeTokenEl(_placing.ghost, _placing.pt.defaultSizeHexes || 1, cell.r);
+  }
 }
 
 function _onPlaceDown(ev) {
@@ -3240,7 +3246,7 @@ function renderTokens() {
       (controllable ? '<div class="map-token-resize" title="Drag to resize (snaps to hex)"></div>' : '') +
       `<div class="map-token-name">${escHtml(pt.name || '')}</div>`;
     el._inst = inst; el._pt = pt;
-    sizeTokenEl(el, inst.sizeHexes);   // single source of truth for token size
+    sizeTokenEl(el, inst.sizeHexes, inst.r);   // single source of truth for token size
     if (controllable) wireTokenInteract(el, inst, pt);
     frame.appendChild(el);
   });
@@ -3251,7 +3257,10 @@ function renderTokens() {
 // the outer element therefore inflates an invisible box and changes nothing on screen —
 // that was the "enlarged tokens don't scale" bug. Always size through here.
 // Height = width x 2/sqrt(3) keeps the pointy-top hexagon regular.
-function sizeTokenEl(el, hexes) {
+// `r` is the token's ROW. It matters: in offset coordinates the same footprint has a
+// different cell layout on odd and even rows, so a shape built at a fixed origin lands
+// on the wrong cells half the time. Callers pass the instance's r; it defaults to 0.
+function sizeTokenEl(el, hexes, r) {
   const step = Math.max(1, parseInt(hexes, 10) || 1);
   const hex = el.querySelector('.map-token-hex');
   if (!hex) return hexCellPx();
@@ -3272,11 +3281,11 @@ function sizeTokenEl(el, hexes) {
   // its cells, with the portrait centred on the shape's CENTROID (which for an odd
   // shape like the Large triangle deliberately sits between grid hexes).
   const g = hexGeom();
-  const cells = hexFootprint(0, 0, step);
-  const pts = cells.map(c => {
-    const xoff = (c.r & 1) ? 0 : g.w / 2;
-    return { x: c.q * g.w + xoff, y: g.h / 2 + c.r * g.rowH };
-  });
+  // Build the shape at the token's OWN row parity, not at a fixed origin.
+  const row = ((parseInt(r, 10) || 0) % 2 + 2) % 2;   // 0 = even, 1 = odd
+  const cells = hexFootprint(0, row, step);
+  const cellCentre = (q, rr) => ({ x: q * g.w + ((rr & 1) ? 0 : g.w / 2), y: g.h / 2 + rr * g.rowH });
+  const pts = cells.map(c => cellCentre(c.q, c.r));
   const minX = Math.min(...pts.map(p => p.x)) - g.w / 2;
   const maxX = Math.max(...pts.map(p => p.x)) + g.w / 2;
   const minY = Math.min(...pts.map(p => p.y)) - g.h / 2;
@@ -3284,8 +3293,10 @@ function sizeTokenEl(el, hexes) {
   const boxW = maxX - minX, boxH = maxY - minY;
 
   // Anchor cell's centre inside the box — the element is positioned on the anchor,
-  // so the box has to be shifted to keep that cell under it.
-  const anchor = { x: g.w / 2 - minX, y: g.h / 2 - minY };
+  // so the box has to be shifted to keep that cell under it. Uses the anchor's real
+  // row, so the offset shift is the same one the grid applies.
+  const aC = cellCentre(0, row);
+  const anchor = { x: aC.x - minX, y: aC.y - minY };
   // Centroid of the covered cells: where the portrait goes.
   const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length - minX;
   const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length - minY;
@@ -3522,7 +3533,7 @@ function wireTokenInteract(el, inst, pt) {
         const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
         const dist = Math.max(Math.abs(e.clientX - cx), Math.abs(e.clientY - cy)) * 2 / z;   // full width
         const hexes = Math.max(1, Math.min(6, Math.round(dist / cell)));
-        sizeTokenEl(el, hexes);
+        sizeTokenEl(el, hexes, inst.r);
         el.dataset.pendingSize = hexes;
       };
       const onUp = () => {
@@ -3567,7 +3578,7 @@ function applyRemoteTokenMove(d) {
   const pct = hexToPct(inst.q, inst.r);
   el.style.transition = 'left .35s ease, top .35s ease';   // size animates on .map-token-hex (CSS)
   el.style.left = pct.x + '%'; el.style.top = pct.y + '%';
-  sizeTokenEl(el, inst.sizeHexes);
+  sizeTokenEl(el, inst.sizeHexes, inst.r);
 }
 
 // ─── MAIN BUILD ──────────────────────────────────────────────────────────────
