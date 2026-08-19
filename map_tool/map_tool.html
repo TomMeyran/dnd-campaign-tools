@@ -3298,10 +3298,16 @@ function sizeTokenEl(el, hexes) {
   hex.style.marginTop  = (-anchor.y + boxH / 2) + 'px';
   hex.style.clipPath = 'polygon(' + hexUnionPolygon(pts, minX, minY, g) + ')';
 
-  // Portrait: one hex-sized circle-ish hexagon centred on the centroid.
+  // Portrait: a hexagon centred on the shape's centroid, scaled to the footprint so a
+  // Gargantuan creature does not wear a single-hex portrait on a 12-hex body. The
+  // inscribed hex is the largest that still sits inside the silhouette — sized from the
+  // shape's SHORTER axis so it never spills out of a non-round footprint like the Large
+  // triangle. 0.86 leaves the ring colour visible around it.
   const img = hex.querySelector('.map-token-img');
   if (img) {
-    const iw = g.w, ih = g.h;
+    const fit = Math.min(boxW, boxH * Math.sqrt(3) / 2) * 0.86;
+    const iw = Math.max(g.w, fit);
+    const ih = iw * 2 / Math.sqrt(3);
     img.style.width  = iw + 'px';
     img.style.height = ih + 'px';
     img.style.left = (cx - iw / 2) + 'px';

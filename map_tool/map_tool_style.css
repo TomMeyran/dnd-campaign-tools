@@ -1363,5 +1363,17 @@ body.placing-token #mapFrame { cursor: crosshair; }
    the shape's centroid, so for the Large triangle it deliberately straddles grid hexes.
    The uncovered part of the box shows the ring colour, which is what fills the rest of
    the footprint. */
+/* Multi-hex tokens (Large and up). The element is the footprint's bounding box, clipped
+   to the shape's silhouette by an inline clip-path from sizeTokenEl().
+   The portrait must NOT inherit the single-hex rule's `inset:2px` + `calc(100% - 4px)`
+   sizing: that fights the explicit left/top/width/height sizeTokenEl writes, which is
+   what made the image render wrong on Large+ creatures. Reset all four here so the
+   inline values are the only ones in play. */
 .map-token-hex.map-token-multi { clip-path: none; }
-.map-token-hex.map-token-multi .map-token-img { position: absolute; inset: auto; clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%); border: none; }
+.map-token-hex.map-token-multi .map-token-img {
+  position: absolute;
+  inset: auto;                       /* drop the 2px inset from the single-hex rule */
+  width: auto; height: auto;         /* drop calc(100% - 4px); sizeTokenEl sets both */
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+  border: none;
+}
