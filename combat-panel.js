@@ -143,7 +143,9 @@
       return {
         hp: hp, hpMax: hp, isPlayer: false, initMod: abilityMod(md.ms_dex),
         attacks: (md.actions || []).map(function (a) {
-          return { name: a.name || 'Attack', toHit: a.toHit, damage: a.damage, damageType: a.damageType, notes: a.notes || a.text || '' };
+          return { name: a.name || 'Attack', toHit: a.toHit, damage: a.damage, damageType: a.damageType,
+                   range: a.range, rangeKind: a.rangeKind, rangeAssumed: a.rangeAssumed,
+                   notes: a.notes || a.text || '' };
         })
       };
     }
@@ -849,12 +851,33 @@
       entries.filter(e => !topSet.has(e.i)).forEach(e => rest.push(e.a));
     });
 
-    const addCard = a => {
+    const addCard = a0 => {
+      // Attacks arrive from two places: the combat tracker (the NPC tool writes the
+      // attack bonus as `bonus`) and sheet lookups (which write `toHit`). Normalise
+      // once here so everything below can read one name.
+      const a = Object.assign({}, a0, {
+        bonus: a0.bonus || a0.toHit,
+        dmgType: a0.dmgType || a0.damageType,
+      });
       const card = document.createElement('div');
       card.className = 'cp-atk-card cp-atk-' + (a.source || 'weapon');
       const nameEl = document.createElement('div'); nameEl.className = 'cp-atk-name'; nameEl.textContent = a.name;
       const uses = atkUseCount(a.name);
       if (uses) { const u = document.createElement('span'); u.className = 'cp-atk-uses'; u.textContent = '×' + uses; u.title = 'Used ' + uses + '× in the last 100 rolls'; nameEl.appendChild(u); }
+      // Reach/range, so the DM can see whether a target is even in range without
+      // opening the description. A ranged weapon reads "30/120 ft.": normal range,
+      // then long range, where the attack is made with disadvantage.
+      if (a.range) {
+        const rg = document.createElement('span');
+        rg.className = 'cp-atk-range';
+        rg.textContent = a.range;
+        rg.title = a.rangeKind === 'ranged'
+          ? 'Normal / long range — attacks beyond the first number are made with disadvantage'
+          : (a.rangeKind === 'area' ? 'Area of effect' : 'Melee reach') +
+            (a.rangeAssumed ? ' (assumed — the source gave none)' : '');
+        if (a.rangeAssumed) rg.classList.add('cp-atk-range-guess');
+        nameEl.appendChild(rg);
+      }
       card.appendChild(nameEl);
       const btns = document.createElement('div'); btns.className = 'cp-atk-btns';
       const tracked = trackedButtonKind(a);
@@ -881,6 +904,23 @@
           b.addEventListener('click', () => { if (tracked === 'atk') recordAtkUse(npcId, a); const r = d20(intFrom(a.bonus)); emitRoll(who, a.name + ' — attack', r.total, r.detail, r.nat20 ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : null); });
         }
         btns.appendChild(b);
+      }
+      // Ranged weapons carry "normal/long". Beyond the normal range the attack is made
+      // with disadvantage, so offer that roll directly rather than making the DM
+      // remember to switch the hover picker.
+      const longRange = (a.rangeKind === 'ranged' && /^(\d+)\s*\/\s*(\d+)/.exec(a.range || ''));
+      if (a.bonus && longRange) {
+        const lb = document.createElement('button');
+        lb.className = 'cp-use cp-use-long';
+        lb.textContent = '➤ ' + longRange[2] + ' ft.';
+        lb.title = 'Roll to hit at long range (' + longRange[1] + '–' + longRange[2] + ' ft.) — disadvantage';
+        lb.addEventListener('click', () => {
+          if (tracked === 'atk') recordAtkUse(npcId, a);
+          const r = d20(intFrom(a.bonus), 'disadv');
+          emitRoll(who, a.name + ' — attack at long range', r.total, r.detail,
+            r.nat20 ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : 'Disadvantage (beyond ' + longRange[1] + ' ft.)');
+        });
+        btns.appendChild(lb);
       }
       if (a.damage) {
         const b = document.createElement('button'); b.className = 'cp-use'; b.textContent = a.damage + (a.dmgType ? ' ' + a.dmgType : ''); b.title = 'Roll damage';
@@ -1083,6 +1123,10 @@
     '.cp-atk-card{background:#22160d;border:1px solid #34220f;border-left:3px solid #7a4a2a;border-radius:4px;padding:6px 8px}',
     '.cp-atk-card.cp-atk-weapon{border-left-color:#b06a2a}.cp-atk-card.cp-atk-trait{border-left-color:#8a5ac8}.cp-atk-card.cp-atk-spell{border-left-color:#3a6ad0}',
     '.cp-atk-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8c9a0;margin-bottom:4px;display:flex;align-items:center;gap:2px}',
+    '.cp-atk-range{margin-left:6px;font-size:.6rem;color:#8a7a5a;font-weight:400;white-space:nowrap}',
+    '.cp-atk-range.cp-atk-range-guess{opacity:.6;font-style:italic}',
+    '.cp-use.cp-use-long{background:#2a2416;border-color:#4a3a1a;color:#c8a870;font-size:.66rem}',
+    '.cp-use.cp-use-long:hover{background:#3a3020;color:#f0d68a}',
     '.cp-atk-uses{margin-left:auto;font-family:Crimson Pro,serif;font-size:.62rem;color:#8a6a4a;flex-shrink:0}',
     '.cp-atk-section{font-family:Cinzel,serif;font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;color:#a07850;padding:4px 2px 2px;border-bottom:1px solid #34220f;margin-top:2px}',
     '.cp-atk-section.cp-atk-section-more{color:#7a5a3a;margin-top:6px}',
