@@ -3321,25 +3321,41 @@ function sizeTokenEl(el, hexes) {
 // unions the subpaths, so listing every cell's corners gives the merged silhouette.
 function hexUnionPolygon(pts, minX, minY, g) {
   const rx = g.w / 2, ry = g.h / 2;
-  // clip-path:polygon() can't express a true union, so use the shape's outline:
-  // every cell corner, kept outermost-per-angle around the centroid.
+  // Every corner of every cell in the footprint.
   const all = [];
   pts.forEach(p => {
     [[0, -1], [0.866, -0.5], [0.866, 0.5], [0, 1], [-0.866, 0.5], [-0.866, -0.5]].forEach(([dx, dy]) => {
-      all.push({ x: p.x - minX + dx * rx, y: p.y - minY + dy * ry });
+      all.push([+(p.x - minX + dx * rx).toFixed(2), +(p.y - minY + dy * ry).toFixed(2)]);
     });
   });
-  const cx = all.reduce((a, p) => a + p.x, 0) / all.length;
-  const cy = all.reduce((a, p) => a + p.y, 0) / all.length;
-  // Keep only the outermost point per angular bucket → the silhouette.
-  const BUCKETS = 72, best = new Array(BUCKETS).fill(null);
-  all.forEach(p => {
-    const ang = Math.atan2(p.y - cy, p.x - cx);
-    const b = Math.floor(((ang + Math.PI) / (2 * Math.PI)) * BUCKETS) % BUCKETS;
-    const d = Math.hypot(p.x - cx, p.y - cy);
-    if (!best[b] || d > best[b].d) best[b] = { x: p.x, y: p.y, d };
-  });
-  return best.filter(Boolean).map(p => `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`).join(',');
+
+  // CONVEX HULL (monotone chain). An earlier version kept the farthest corner per
+  // angular bucket instead, which left empty buckets wherever the shape was flat —
+  // the outline then jumped between far and near corners and drew a spiky star
+  // instead of a hexagon cluster. A hull has no such gaps.
+  //
+  // clip-path:polygon() can only express a convex-ish ring anyway, so the hull is
+  // also the closest shape it can actually render. For the concave notch in the
+  // Gargantuan footprint the hull rounds it off slightly; that is preferable to
+  // spikes, and the grid underneath still shows the true occupied cells.
+  const uniq = [...new Map(all.map(p => [p[0] + ',' + p[1], p])).values()]
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (uniq.length < 3) return uniq.map(p => `${p[0]}px ${p[1]}px`).join(',');
+
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const p of uniq) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let k = uniq.length - 1; k >= 0; k--) {
+    const p = uniq[k];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper).map(p => `${p[0]}px ${p[1]}px`).join(',');
 }
 
 // Right-click menu for a token: Remove (no confirm - it only takes the token off this
