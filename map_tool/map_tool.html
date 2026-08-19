@@ -3270,55 +3270,73 @@ function sizeTokenEl(el, hexes, r) {
     const w = Math.max(12, hexCellPx());
     hex.classList.remove('map-token-multi');
     hex.style.clipPath = '';
+    hex.style.webkitMaskImage = '';
+    hex.style.maskImage = '';
     hex.style.width  = w + 'px';
     hex.style.height = (w * 2 / Math.sqrt(3)) + 'px';
+    hex.style.marginLeft = '';
+    hex.style.marginTop = '';
     const img = hex.querySelector('.map-token-img');
     if (img) { img.style.width = ''; img.style.height = ''; img.style.left = ''; img.style.top = ''; }
     return w;
   }
 
-  // Multi-hex: the element becomes the shape's bounding box, clipped to the union of
-  // its cells, with the portrait centred on the shape's CENTROID (which for an odd
-  // shape like the Large triangle deliberately sits between grid hexes).
+  // ── multi-hex ──────────────────────────────────────────────────────────────
+  // The token must cover EXACTLY the grid cells of its footprint — no more, no less.
+  // clip-path:polygon() cannot express a union of hexagons (it draws one ring), which
+  // is why earlier versions produced a blob or a spiky star. An SVG mask can: one
+  // <polygon> per cell, so the rendered shape IS the hexagons and nothing else.
   const g = hexGeom();
-  // Build the shape at the token's OWN row parity, not at a fixed origin.
-  const row = ((parseInt(r, 10) || 0) % 2 + 2) % 2;   // 0 = even, 1 = odd
-  const cells = hexFootprint(0, row, step);
+  // Build at the token's own row parity — offset coordinates shift with it.
+  const row = ((parseInt(r, 10) || 0) % 2 + 2) % 2;
   const cellCentre = (q, rr) => ({ x: q * g.w + ((rr & 1) ? 0 : g.w / 2), y: g.h / 2 + rr * g.rowH });
+  const cells = hexFootprint(0, row, step);
   const pts = cells.map(c => cellCentre(c.q, c.r));
+
   const minX = Math.min(...pts.map(p => p.x)) - g.w / 2;
   const maxX = Math.max(...pts.map(p => p.x)) + g.w / 2;
   const minY = Math.min(...pts.map(p => p.y)) - g.h / 2;
   const maxY = Math.max(...pts.map(p => p.y)) + g.h / 2;
   const boxW = maxX - minX, boxH = maxY - minY;
 
-  // Anchor cell's centre inside the box — the element is positioned on the anchor,
-  // so the box has to be shifted to keep that cell under it. Uses the anchor's real
-  // row, so the offset shift is the same one the grid applies.
+  // The element is positioned on the ANCHOR cell's centre, so shift the box to keep
+  // that cell under it. One hex snapped correctly puts every other hex right, because
+  // they are all drawn from the same grid formula the overlay uses.
   const aC = cellCentre(0, row);
   const anchor = { x: aC.x - minX, y: aC.y - minY };
-  // Centroid of the covered cells: where the portrait goes.
-  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length - minX;
-  const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length - minY;
 
   hex.classList.add('map-token-multi');
   hex.style.width  = boxW + 'px';
   hex.style.height = boxH + 'px';
-  // Shift so the anchor cell's centre lands on the element's origin.
   hex.style.marginLeft = (-anchor.x + boxW / 2) + 'px';
   hex.style.marginTop  = (-anchor.y + boxH / 2) + 'px';
-  hex.style.clipPath = 'polygon(' + hexUnionPolygon(pts, minX, minY, g) + ')';
 
-  // Portrait: a hexagon centred on the shape's centroid, scaled to the footprint so a
-  // Gargantuan creature does not wear a single-hex portrait on a 12-hex body. The
-  // inscribed hex is the largest that still sits inside the silhouette — sized from the
-  // shape's SHORTER axis so it never spills out of a non-round footprint like the Large
-  // triangle. 0.86 leaves the ring colour visible around it.
+  // One pointy-top hexagon per cell, in box coordinates.
+  const rx = g.w / 2, ry = g.h / 2;
+  const CORNERS = [[0, -1], [0.866, -0.5], [0.866, 0.5], [0, 1], [-0.866, 0.5], [-0.866, -0.5]];
+  const polys = pts.map(p => {
+    const pl = CORNERS.map(([dx, dy]) =>
+      ((p.x - minX) + dx * rx).toFixed(2) + ',' + ((p.y - minY) + dy * ry).toFixed(2)).join(' ');
+    return '<polygon points="' + pl + '" fill="#fff"/>';
+  }).join('');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + boxW.toFixed(2) +
+              '" height="' + boxH.toFixed(2) + '" viewBox="0 0 ' + boxW.toFixed(2) + ' ' +
+              boxH.toFixed(2) + '">' + polys + '</svg>';
+  const url = 'url("data:image/svg+xml;utf8,' + encodeURIComponent(svg) + '")';
+  hex.style.clipPath = '';                 // the mask replaces it entirely
+  hex.style.webkitMaskImage = url;
+  hex.style.maskImage = url;
+  hex.style.webkitMaskRepeat = hex.style.maskRepeat = 'no-repeat';
+  hex.style.webkitMaskSize = hex.style.maskSize = '100% 100%';
+
+  // Portrait: centred on the footprint's centroid, sized so it stays within the
+  // covered cells rather than spilling into empty grid squares.
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length - minX;
+  const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length - minY;
   const img = hex.querySelector('.map-token-img');
   if (img) {
     const fit = Math.min(boxW, boxH * Math.sqrt(3) / 2) * 0.86;
-    const iw = Math.max(g.w, fit);
-    const ih = iw * 2 / Math.sqrt(3);
+    const iw = Math.max(g.w, fit), ih = iw * 2 / Math.sqrt(3);
     img.style.width  = iw + 'px';
     img.style.height = ih + 'px';
     img.style.left = (cx - iw / 2) + 'px';
@@ -3327,47 +3345,10 @@ function sizeTokenEl(el, hexes, r) {
   return boxW;
 }
 
+
 // Approximate the union of the footprint's cells as one polygon, by walking each
 // hexagon's six corners. Overlapping outlines are fine for clip-path: the browser
 // unions the subpaths, so listing every cell's corners gives the merged silhouette.
-function hexUnionPolygon(pts, minX, minY, g) {
-  const rx = g.w / 2, ry = g.h / 2;
-  // Every corner of every cell in the footprint.
-  const all = [];
-  pts.forEach(p => {
-    [[0, -1], [0.866, -0.5], [0.866, 0.5], [0, 1], [-0.866, 0.5], [-0.866, -0.5]].forEach(([dx, dy]) => {
-      all.push([+(p.x - minX + dx * rx).toFixed(2), +(p.y - minY + dy * ry).toFixed(2)]);
-    });
-  });
-
-  // CONVEX HULL (monotone chain). An earlier version kept the farthest corner per
-  // angular bucket instead, which left empty buckets wherever the shape was flat —
-  // the outline then jumped between far and near corners and drew a spiky star
-  // instead of a hexagon cluster. A hull has no such gaps.
-  //
-  // clip-path:polygon() can only express a convex-ish ring anyway, so the hull is
-  // also the closest shape it can actually render. For the concave notch in the
-  // Gargantuan footprint the hull rounds it off slightly; that is preferable to
-  // spikes, and the grid underneath still shows the true occupied cells.
-  const uniq = [...new Map(all.map(p => [p[0] + ',' + p[1], p])).values()]
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (uniq.length < 3) return uniq.map(p => `${p[0]}px ${p[1]}px`).join(',');
-
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower = [];
-  for (const p of uniq) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  const upper = [];
-  for (let k = uniq.length - 1; k >= 0; k--) {
-    const p = uniq[k];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
-    upper.push(p);
-  }
-  lower.pop(); upper.pop();
-  return lower.concat(upper).map(p => `${p[0]}px ${p[1]}px`).join(',');
-}
 
 // Right-click menu for a token: Remove (no confirm - it only takes the token off this
 // map, the sheet and the pool token are untouched) and Initiative (adds it to the order

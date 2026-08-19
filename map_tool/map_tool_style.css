@@ -1369,6 +1369,9 @@ body.placing-token #mapFrame { cursor: crosshair; }
    sizing: that fights the explicit left/top/width/height sizeTokenEl writes, which is
    what made the image render wrong on Large+ creatures. Reset all four here so the
    inline values are the only ones in play. */
+/* Multi-hex tokens are shaped by an SVG mask built in sizeTokenEl — one polygon per
+   grid cell, so the token covers exactly its hexes and nothing between them. The
+   single-hex clip-path must be switched off or it would cut the mask down to one hex. */
 .map-token-hex.map-token-multi { clip-path: none; }
 .map-token-hex.map-token-multi .map-token-img {
   position: absolute;
