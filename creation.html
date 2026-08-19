@@ -378,12 +378,20 @@ function buildMonsterList(list, attack) {
     const ni = el('input'); ni.placeholder = attack ? 'Bite' : 'Keen Smell'; ni.value = val.name || '';
     nf.appendChild(ni); head.appendChild(nf);
 
-    let bi = null, di = null, ti = null;
+    let bi = null, di = null, ti = null, ri = null;
     if (attack) {
       const bf = el('div', 'field'); bf.style.flex = '0 0 90px';
       bf.appendChild(el('label', null, 'To hit'));
-      bi = el('input'); bi.placeholder = '+5'; bi.value = val.bonus || '';
+      bi = el('input'); bi.placeholder = '+5'; bi.value = val.toHit || val.bonus || '';
       bf.appendChild(bi); head.appendChild(bf);
+
+      // Range is stored structurally as well as in the description text, so the
+      // attack panel can show reach at a glance instead of making the DM read for it.
+      const rf = el('div', 'field'); rf.style.flex = '0 0 100px';
+      rf.appendChild(el('label', null, 'Range'));
+      ri = el('input'); ri.placeholder = '5 ft.'; ri.title = 'Reach or range, e.g. "5 ft." or "60/240 ft."';
+      ri.value = val.range || '';
+      rf.appendChild(ri); head.appendChild(rf);
 
       const df = el('div', 'field'); df.style.flex = '0 0 110px';
       df.appendChild(el('label', null, 'Damage'));
@@ -413,7 +421,7 @@ function buildMonsterList(list, attack) {
     ta.placeholder = attack
       ? 'Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) piercing damage.'
       : 'Description…';
-    ta.value = val.desc || '';
+    ta.value = val.text || val.desc || '';
     ta.style.cssText = 'width:100%;margin-top:6px;min-height:54px';
     r.appendChild(ta);
 
@@ -423,10 +431,13 @@ function buildMonsterList(list, attack) {
       pull.title = 'Extract the to-hit bonus and damage dice from the text above';
       pull.addEventListener('click', () => {
         const got = parseAttackText(ta.value);
-        if (!got.bonus && !got.damage && !got.dmgType) { toast('No “+N to hit” or damage dice found in that text', 'err'); return; }
+        const rgm = ta.value.match(/range\s+(\d+\s*\/\s*\d+)\s*ft\.?/i) ||
+                    ta.value.match(/(?:range|reach)\s+(\d+)\s*ft\.?/i);
+        if (!got.bonus && !got.damage && !got.dmgType && !rgm) { toast('No “+N to hit”, damage dice or range found in that text', 'err'); return; }
         if (got.bonus) bi.value = got.bonus;
         if (got.damage) di.value = got.damage;
         if (got.dmgType) ti.value = got.dmgType;
+        if (rgm && ri) ri.value = rgm[1].replace(/\s+/g, '') + ' ft.';
         toast('Read ' + [got.bonus && 'to-hit ' + got.bonus,
                          got.damage && 'damage ' + got.damage,
                          got.dmgType].filter(Boolean).join(', '));
@@ -434,7 +445,7 @@ function buildMonsterList(list, attack) {
       r.appendChild(pull);
     }
 
-    const entry = { ni, ta, bi, di, ti };
+    const entry = { ni, ta, bi, di, ti, ri };
     wrap._rows.push(entry);
     rowsBox.appendChild(r);
   };
@@ -451,8 +462,13 @@ function buildMonsterList(list, attack) {
   add.addEventListener('click', () => addRow());
   wrap.appendChild(rowsBox); wrap.appendChild(add);
   wrap._collect = () => wrap._rows.map(x => {
-    const o = { name: x.ni.value.trim(), desc: x.ta.value.trim() };
-    if (x.bi) { const b = x.bi.value.trim(); if (b) o.bonus = b; }
+    const o = { name: x.ni.value.trim(), text: x.ta.value.trim() };
+    if (x.bi) { const b = x.bi.value.trim(); if (b) o.toHit = b; }
+    if (x.ri) {
+      const rg = x.ri.value.trim();
+      // rangeKind lets a reader tell a melee reach from a thrown/ranged span.
+      if (rg) { o.range = rg; o.rangeKind = /\//.test(rg) ? 'ranged' : (parseInt(rg, 10) > 10 ? 'ranged' : 'reach'); }
+    }
     if (x.di) {
       const d = x.di.value.trim();
       const ty = x.ti ? x.ti.value.trim() : '';

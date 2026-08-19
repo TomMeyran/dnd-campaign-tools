@@ -3169,7 +3169,7 @@ function wireAllInputs() {
 function rebuildAttacks(attacks) {
   const tbody = document.getElementById('attacksBody');
   tbody.innerHTML = '';
-  (attacks || []).forEach(a => addAttackRow(a.name, a.bonus, a.damage));
+  (attacks || []).forEach(a => addAttackRow(a.name, a.toHit || a.bonus, a.damage));
   if (typeof refreshAttackHub === 'function') refreshAttackHub();   // append the auto "from your kit" rows
 }
 
@@ -3373,12 +3373,12 @@ function collectAllAttacks() {
   if (isMonster) {
     // Monster: structured actions already carry bonus/damage; traits are free text.
     (msRepeating.actions || []).forEach(a => {
-      const dmg = a.damage || (a.desc ? (parseDamageFromText(a.desc) || {}).damage : '');
+      const dmg = a.damage || ((a.text || a.desc) ? (parseDamageFromText(a.text || a.desc) || {}).damage : '');
       if (!dmg) return;
-      list.push({ source: 'trait', name: a.name || 'Action', bonus: a.bonus || (a.desc ? (parseDamageFromText(a.desc) || {}).bonus || '' : ''), damage: dmg, dmgType: '', extras: [] });
+      list.push({ source: 'trait', name: a.name || 'Action', bonus: a.toHit || a.bonus || ((a.text || a.desc) ? (parseDamageFromText(a.text || a.desc) || {}).bonus || '' : ''), damage: dmg, dmgType: '', extras: [] });
     });
     (msRepeating.traits || []).concat(msRepeating.legendary || []).forEach(tr => {
-      const p = tr.desc ? parseDamageFromText(tr.desc) : null;
+      const p = (tr.text || tr.desc) ? parseDamageFromText(tr.text || tr.desc) : null;
       if (p) list.push({ source: 'trait', name: tr.name || 'Trait', bonus: p.bonus, damage: p.damage, dmgType: '', extras: [] });
     });
   } else {
@@ -4780,10 +4780,10 @@ function renderRepeatingList(key) {
     div.className = 'repeating-item';
     div.innerHTML = `
       <input class="repeating-item-name" type="text" value="${escHtml(item.name || '')}" placeholder="Reginald Placeholder">
-      <textarea class="repeating-item-desc">${escHtml(item.desc || '')}</textarea>
+      <textarea class="repeating-item-desc">${escHtml(item.text || item.desc || '')}</textarea>
       <button type="button" class="repeating-remove" title="Remove">✕</button>`;
     div.querySelector('.repeating-item-name').addEventListener('input', e => { msRepeating[key][idx].name = e.target.value; debouncedSave(); });
-    div.querySelector('.repeating-item-desc').addEventListener('input', e => { msRepeating[key][idx].desc = e.target.value; debouncedSave(); });
+    div.querySelector('.repeating-item-desc').addEventListener('input', e => { msRepeating[key][idx].text = e.target.value; delete msRepeating[key][idx].desc; debouncedSave(); });
     div.querySelector('.repeating-remove').onclick = () => { msRepeating[key].splice(idx, 1); renderRepeatingList(key); debouncedSave(); };
     listEl.appendChild(div);
   });
@@ -4804,7 +4804,7 @@ function parseMonsterAction(desc) {
 // description text so existing stat blocks are immediately rollable.
 function renderActionsList(listEl) {
   msRepeating.actions.forEach((item, idx) => {
-    const parsed = parseMonsterAction(item.desc || '');
+    const parsed = parseMonsterAction(item.text || item.desc || '');
     const bonusVal = (item.bonus != null && item.bonus !== '') ? item.bonus : (parsed.bonus || '');
     const dmgVal   = (item.damage != null && item.damage !== '') ? item.damage : (parsed.damage || '');
     const div = document.createElement('div');
@@ -4816,14 +4816,14 @@ function renderActionsList(listEl) {
         <span class="ma-field"><label>Dmg</label><input class="ma-dmg" type="text" value="${escHtml(dmgVal)}" placeholder="99d99+99 embarrassment"><button type="button" class="dr-use-btn ma-dmg-btn" title="Roll damage">Roll</button></span>
         <button type="button" class="repeating-remove" title="Remove">✕</button>
       </div>
-      <textarea class="repeating-item-desc" placeholder="It is unremarkable in every way…">${escHtml(item.desc || '')}</textarea>`;
+      <textarea class="repeating-item-desc" placeholder="It is unremarkable in every way…">${escHtml(item.text || item.desc || '')}</textarea>`;
     const nameEl = div.querySelector('.ma-name');
     const bonusEl = div.querySelector('.ma-bonus');
     const dmgEl = div.querySelector('.ma-dmg');
     nameEl.addEventListener('input', e => { msRepeating.actions[idx].name = e.target.value; debouncedSave(); });
     bonusEl.addEventListener('input', e => { msRepeating.actions[idx].bonus = e.target.value; if (typeof refreshAttackHub === 'function') refreshAttackHub(); debouncedSave(); });
     dmgEl.addEventListener('input', e => { msRepeating.actions[idx].damage = e.target.value; if (typeof refreshAttackHub === 'function') refreshAttackHub(); debouncedSave(); });
-    div.querySelector('.repeating-item-desc').addEventListener('input', e => { msRepeating.actions[idx].desc = e.target.value; debouncedSave(); });
+    div.querySelector('.repeating-item-desc').addEventListener('input', e => { msRepeating.actions[idx].text = e.target.value; delete msRepeating.actions[idx].desc; debouncedSave(); });
     div.querySelector('.repeating-remove').onclick = () => { msRepeating.actions.splice(idx, 1); renderRepeatingList('actions'); debouncedSave(); };
     if (window.DiceRoll) {
       DiceRoll.trigger(div.querySelector('.ma-atk-btn'), { d20: true, who: rollActorName, roll: (mode) => {
