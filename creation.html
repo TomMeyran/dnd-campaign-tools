@@ -200,6 +200,9 @@ const TYPES = {
       { k:'legendary', label:'Legendary actions', type:'mlist', full:true },
       { k:'legendaryDesc', label:'Legendary actions preamble', type:'textarea', full:true, placeholder:'The creature can take 3 legendary actions…' },
       { k:'lairActions', label:'Lair actions', type:'textarea', full:true },
+      // Descriptive text around the stat block. Regional effects live here too: they are
+      // lore about the surrounding land, not something the DM rolls on a turn.
+      { k:'lore', label:'Lore & regional effects', type:'textarea', full:true, placeholder:'What it is, how it behaves, and any regional effects…' },
     ],
     cols: ['cr','type','size'],   // promoted to real columns; the rest live in data
   },
@@ -698,6 +701,7 @@ function buildRow() {
     md.type = fv('type');
     md.legendaryDesc = fv('legendaryDesc');
     md.lairActions   = fv('lairActions');
+    md.lore          = fv('lore');
     // Keep whatever portrait the row already has. A newly chosen file is uploaded
     // separately by saveEntry() after the row exists; an explicit Remove clears it.
     const imgEd = document.getElementById('f_image');
@@ -825,7 +829,7 @@ function editEntry(e) {
     if (data.languageChoice) v.languageChoice = data.languageChoice;
   } else if (currentType === 'monsters') {
     v.name = e._row.name;
-    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions','image']
+    ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions','lore','image']
       .forEach(k => { if (data[k] != null) v[k] = data[k]; });
     ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => { v[k] = (data[k] != null ? data[k] : 10); });
     // Repeating blocks — copied so editing the form can't mutate the loaded row.
