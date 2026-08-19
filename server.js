@@ -236,30 +236,57 @@ function kvSet(key, obj) {
 // template_id is missing, so it is safe on every boot and never overwrites a DM's edits to a
 // seeded block (or deletes one they removed on purpose — a deleted SRD template stays deleted
 // only until the next restart; see the srd_seeded marker below).
+// The seed marker is versioned: bumping SRD_SEED_VERSION re-runs the seed once on the next
+// boot, which is how the list grew from a 12-monster starter set to the full SRD 5.1.
+const SRD_SEED_VERSION = 2;
+
 function seedMonsterTemplates() {
-  // Seed once. Without this marker every restart would resurrect SRD templates the DM deleted.
-  if (kvGet('srd_seeded', false)) return;
+  // Seed once per version. Without this marker every restart would resurrect SRD
+  // templates the DM deleted on purpose.
+  if (kvGet('srd_seed_version', 0) >= SRD_SEED_VERSION) return;
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(path.join(__dirname, 'srd-monsters.json'), 'utf8'));
   } catch (_) { return; }   // missing/broken seed file is not fatal — the DB just starts empty
-  const list = (parsed && parsed.monsters) || [];
-  let added = 0;
+  // The file is a bare array; older builds wrapped it in { monsters: [...] }.
+  const list = Array.isArray(parsed) ? parsed : ((parsed && parsed.monsters) || []);
+  let added = 0, replaced = 0;
+
+  // SRD blocks are authoritative: they're published data, while the `book` entries were
+  // OCR'd from scanned PDFs and carry known errors (bad ability scores, mangled names).
+  // So a scanned template with the same name is REPLACED by its SRD version. The scanned
+  // row is deleted rather than left alongside, which would show as a duplicate in every
+  // picker. Custom (DM-authored) templates are never touched.
+  const bookByName = new Map();
+  dbGetAll("SELECT template_id, name FROM monster_templates WHERE source = 'book'")
+    .forEach(r => bookByName.set(String(r.name || '').trim().toLowerCase(), r.template_id));
+
   list.forEach(m => {
     if (!m || !m.name) return;
     const id = 'srd_' + slug(m.name);
+    const key = String(m.name).trim().toLowerCase();
+    const dupe = bookByName.get(key);
+    if (dupe) {
+      db.run('DELETE FROM monster_templates WHERE template_id = ?', [dupe]);
+      replaced++;
+    }
     if (dbGetOne('SELECT template_id FROM monster_templates WHERE template_id = ?', [id])) return;
-    const { name, size, type, cr, ...rest } = m;
     // `data` is exactly what gets copied into a sheet's monster_data, so it keeps the
     // sheet's own field names (including name/size/type/cr, which the sheet also stores).
     db.run(
       'INSERT INTO monster_templates (template_id, name, source, cr, type, size, data, created) VALUES (?,?,?,?,?,?,?,?)',
-      [id, name, 'srd', String(cr ?? ''), type || '', size || '', JSON.stringify(m), Date.now()]
+      [id, m.name, 'srd', String(m.cr ?? ''), m.type || '', m.size || '', JSON.stringify(m), Date.now()]
     );
     added++;
   });
-  kvSet('srd_seeded', true);
-  if (added) { flush(); console.log(`  seeded ${added} SRD monster templates`); }
+
+  kvSet('srd_seed_version', SRD_SEED_VERSION);
+  kvSet('srd_seeded', true);   // kept so an older build downgrading doesn't re-seed
+  if (added || replaced) {
+    flush();
+    console.log(`  seeded ${added} SRD monster templates` +
+                (replaced ? `, replacing ${replaced} scanned duplicates` : ''));
+  }
 }
 
 function seedBackgrounds() {
