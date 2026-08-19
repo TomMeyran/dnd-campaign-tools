@@ -3669,13 +3669,20 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
 // back in. Custom templates are excluded too; they're the DM's own work.
 app.get('/api/monster-templates/export-book', dmOnly, (req, res) => {
   const rows = dbGetAll("SELECT template_id, name, cr, type, size, data FROM monster_templates WHERE source = 'book' ORDER BY name");
+  // Also drop any book monster the SRD already covers. Those get replaced by their
+  // published version at seed time, so correcting them by hand is wasted work.
+  const srdNames = new Set(
+    dbGetAll("SELECT name FROM monster_templates WHERE source = 'srd'")
+      .map(r => String(r.name || '').trim().toLowerCase())
+  );
+  const wanted = rows.filter(r => !srdNames.has(String(r.name || '').trim().toLowerCase()));
   res.json({
     kind: 'adamat-monster-corrections',
     version: 1,
     exported: Date.now(),
     // Only the fields a corrector needs. Portraits are left out: they'd bloat the file
     // and aren't what anyone is proofreading.
-    monsters: rows.map(r => {
+    monsters: wanted.map(r => {
       const d = safeJson(r.data, {});
       const { image, ...rest } = d;
       return { templateId: r.template_id, name: r.name, data: rest };
