@@ -75,7 +75,7 @@
           <button class="house-map-btn" id="hexGridBtn" type="button">Hex Grid</button>
           <div class="hexgrid-popover" id="hexGridPopover">
             <label for="hexGridScale">Cell size (px)</label>
-            <input type="number" id="hexGridScale" min="10" max="2000" step="1" value="112">
+            <input type="number" id="hexGridScale" min="10" max="2000" step="1" value="35">
             <div class="hexgrid-hint">Smaller = finer grid. Measured on the map, so it stays put when the window resizes.</div>
           </div>
         </div>
@@ -2307,7 +2307,7 @@ function removePartyMarker() {
 // displayed. hexCellPx() converts to screen px for drawing, so a window resize
 // changes the overlay's pixel size and the cell's pixel size by the SAME factor
 // and the grid stays locked to the terrain. Only the cell-size input changes it.
-let hexGrid = { on: false, scale: 112 };
+let hexGrid = { on: false, scale: 35 };
 let hexGridEl = null;
 let _hexSaveTimer = null;
 
@@ -2385,7 +2385,7 @@ function applyHexGrid() {
 }
 
 // Read the CURRENT map's grid state (LOC_MAP is the active map's loc positions). A map
-// with no saved grid defaults to off / 112px cell size.
+// with no saved grid defaults to off / 35px cell size.
 //
 // Stored `scale` is now in IMAGE px (see hexGrid above). Grids saved before that change
 // hold a screen-px number, which stays in the same 10–2000 range and keeps working — such a
@@ -2395,9 +2395,9 @@ function loadHexGridFromState() {
   const g = LOC_MAP['__hexgrid__'];
   if (g && typeof g === 'object') {
     hexGrid.on = !!g.on;
-    hexGrid.scale = (Number.isFinite(g.scale) && g.scale > 0) ? Math.min(2000, Math.max(10, g.scale)) : 112;
+    hexGrid.scale = (Number.isFinite(g.scale) && g.scale > 0) ? Math.min(2000, Math.max(10, g.scale)) : 35;
   } else {
-    hexGrid.on = false; hexGrid.scale = 112;   // no per-map state yet
+    hexGrid.on = false; hexGrid.scale = 35;    // no per-map state yet
   }
   applyHexGrid();
 }
