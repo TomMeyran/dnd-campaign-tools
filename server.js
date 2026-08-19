@@ -3662,7 +3662,8 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
 });
 
 // Export the BOOK monsters as a standalone file for the offline corrections editor
-// (the "db checker" tool, which lives outside this project).
+// (the "db checker" tool alongside this file). Its exports are book content: they are
+// gitignored there and must never be copied into showcase/.
 // SRD templates are deliberately excluded: they came from published data and are already
 // correct, so there is nothing for a player to fix — and they must not be round-tripped
 // back in. Custom templates are excluded too; they're the DM's own work.
