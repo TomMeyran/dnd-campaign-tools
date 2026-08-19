@@ -2819,6 +2819,13 @@ function placeTokenFromTemplate(t, item) {
 //   4  gargantuan         12 hexes in rows of 2/3/4/3
 //   5+ colossal and up    ring 2 (19), then one more ring per step
 const SIZE_STEPS = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
+
+// How far the resize handle can grow a token. Steps 5 and up are full discs, each one
+// adding a complete ring of hexes around the last:
+//   5 -> 19 (ring 2)   6 -> 37 (ring 3)   7 -> 61 (ring 4)
+//   8 -> 91 (ring 5)   9 -> 127 (ring 6)  10 -> 169 (ring 7)
+// There is no geometric limit; this is just where dragging stops being useful.
+const MAX_SIZE_STEP = 10;
 function sizeToHexes(size) {
   const k = String(size || '').trim().toLowerCase();
   return SIZE_STEPS[k] || 1;   // unknown or blank size → a single hex
@@ -3528,7 +3535,7 @@ function wireTokenInteract(el, inst, pt) {
         const cell = hexCellPx();
         const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
         const dist = Math.max(Math.abs(e.clientX - cx), Math.abs(e.clientY - cy)) * 2 / z;   // full width
-        const hexes = Math.max(1, Math.min(6, Math.round(dist / cell)));
+        const hexes = Math.max(1, Math.min(MAX_SIZE_STEP, Math.round(dist / cell)));
         sizeTokenEl(el, hexes, inst.r);
         el.dataset.pendingSize = hexes;
       };
