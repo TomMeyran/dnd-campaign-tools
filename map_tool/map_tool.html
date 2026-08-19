@@ -3311,9 +3311,14 @@ function sizeTokenEl(el, hexes, r) {
   hex.style.marginLeft = (-anchor.x + boxW / 2) + 'px';
   hex.style.marginTop  = (-anchor.y + boxH / 2) + 'px';
 
-  // One pointy-top hexagon per cell, in box coordinates.
+  // One pointy-top hexagon per cell, in box coordinates. These vertices are the SAME
+  // ones the grid overlay's pattern path draws — "M17.3205 0 L34.641 10 L34.641 30
+  // L17.3205 40 L0 30 L0 10 Z" on a 34.641x40 cell, i.e. offsets of (0,-1/2),
+  // (+1/2,-1/4), (+1/2,+1/4), (0,+1/2), (-1/2,+1/4), (-1/2,-1/4) from the centre.
+  // An earlier version used 0.866 for the horizontal, which made every token hexagon
+  // ~13% narrower than the grid cell it was supposed to fill.
   const rx = g.w / 2, ry = g.h / 2;
-  const CORNERS = [[0, -1], [0.866, -0.5], [0.866, 0.5], [0, 1], [-0.866, 0.5], [-0.866, -0.5]];
+  const CORNERS = [[0, -1], [1, -0.5], [1, 0.5], [0, 1], [-1, 0.5], [-1, -0.5]];
   const polys = pts.map(p => {
     const pl = CORNERS.map(([dx, dy]) =>
       ((p.x - minX) + dx * rx).toFixed(2) + ',' + ((p.y - minY) + dy * ry).toFixed(2)).join(' ');
