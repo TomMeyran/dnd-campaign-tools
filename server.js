@@ -3661,6 +3661,26 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
   res.json({ ok: true, npcId: newId, name: base, count: newMembers.length, remaining: stayed });
 });
 
+// Export the BOOK monsters as a standalone file for the offline corrections editor.
+// SRD templates are deliberately excluded: they came from published data and are already
+// correct, so there is nothing for a player to fix — and they must not be round-tripped
+// back in. Custom templates are excluded too; they're the DM's own work.
+app.get('/api/monster-templates/export-book', dmOnly, (req, res) => {
+  const rows = dbGetAll("SELECT template_id, name, cr, type, size, data FROM monster_templates WHERE source = 'book' ORDER BY name");
+  res.json({
+    kind: 'adamat-monster-corrections',
+    version: 1,
+    exported: Date.now(),
+    // Only the fields a corrector needs. Portraits are left out: they'd bloat the file
+    // and aren't what anyone is proofreading.
+    monsters: rows.map(r => {
+      const d = safeJson(r.data, {});
+      const { image, ...rest } = d;
+      return { templateId: r.template_id, name: r.name, data: rest };
+    })
+  });
+});
+
 // Current player-visible notes and DM portrait index  used by map tool on load
 app.get('/api/player-npc-notes', (req, res) => {
   res.json({ isDM: isDM(req), npcPlayerNotes: getAllPlayerNotes(), npcImages: getAllNpcImages() });
