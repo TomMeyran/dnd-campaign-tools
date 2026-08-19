@@ -3276,6 +3276,8 @@ function sizeTokenEl(el, hexes, r) {
     hex.style.height = (w * 2 / Math.sqrt(3)) + 'px';
     hex.style.marginLeft = '';
     hex.style.marginTop = '';
+    hex.style.left = '';
+    hex.style.top = '';
     const img = hex.querySelector('.map-token-img');
     if (img) { img.style.width = ''; img.style.height = ''; img.style.left = ''; img.style.top = ''; }
     return w;
@@ -3308,8 +3310,16 @@ function sizeTokenEl(el, hexes, r) {
   hex.classList.add('map-token-multi');
   hex.style.width  = boxW + 'px';
   hex.style.height = boxH + 'px';
-  hex.style.marginLeft = (-anchor.x + boxW / 2) + 'px';
-  hex.style.marginTop  = (-anchor.y + boxH / 2) + 'px';
+  // Position the shape ABSOLUTELY, not with a margin. A margin on this child inflates
+  // the wrapper (.map-token has no size of its own, it shrinks to fit), and the
+  // wrapper's translate(-50%,-50%) then centres the INFLATED box — which pushed a
+  // Large token about 22px down the screen relative to the grid it was meant to sit on.
+  // With position:absolute the wrapper stays a zero-size point ON the anchor cell's
+  // centre, and the shape hangs off it by exactly the anchor's offset inside the box.
+  hex.style.marginLeft = '';
+  hex.style.marginTop  = '';
+  hex.style.left = (-anchor.x) + 'px';
+  hex.style.top  = (-anchor.y) + 'px';
 
   // One pointy-top hexagon per cell, in box coordinates. These vertices are the SAME
   // ones the grid overlay's pattern path draws — "M17.3205 0 L34.641 10 L34.641 30

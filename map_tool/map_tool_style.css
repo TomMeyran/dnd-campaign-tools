@@ -1372,7 +1372,10 @@ body.placing-token #mapFrame { cursor: crosshair; }
 /* Multi-hex tokens are shaped by an SVG mask built in sizeTokenEl — one polygon per
    grid cell, so the token covers exactly its hexes and nothing between them. The
    single-hex clip-path must be switched off or it would cut the mask down to one hex. */
-.map-token-hex.map-token-multi { clip-path: none; }
+/* Absolutely positioned so it does not inflate .map-token, which has no size of its
+   own and whose translate(-50%,-50%) would then centre the wrong box. sizeTokenEl sets
+   left/top to the anchor cell's offset inside the shape. */
+.map-token-hex.map-token-multi { clip-path: none; position: absolute; }
 .map-token-hex.map-token-multi .map-token-img {
   position: absolute;
   inset: auto;                       /* drop the 2px inset from the single-hex rule */
