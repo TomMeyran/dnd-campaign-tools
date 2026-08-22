@@ -69,8 +69,82 @@
           <div class="search-dropdown" id="searchDropdown"></div>
         </div>
         <button class="house-map-btn" id="npcToolBtn" type="button">NPC tool</button>
-        <button class="house-map-btn" id="mapLabelsBtn" type="button">Show locations</button>
+        <div id="showHideWrap" style="position:relative">
+          <button class="house-map-btn" id="mapLabelsBtn" type="button">Show / hide</button>
+          <div class="showhide-menu" id="showHideMenu">
+            <div class="sh-item" data-what="locations"><span class="sh-dot"></span>Locations</div>
+            <div class="sh-item" data-what="points"><span class="sh-dot"></span>Vision points</div>
+          </div>
+        </div>
         <button class="house-map-btn" id="mapEditBtn" type="button" style="display:none">Edit positions</button>
+        <div id="visionWrap" style="display:none;position:relative">
+          <div id="blockVisionWrap" style="position:relative;display:inline-block">
+            <button class="house-map-btn" id="blockVisionBtn" type="button">Block vision</button>
+            <div class="showhide-menu" id="blockVisionMenu">
+              <div class="sh-item" id="wallListItem" title="The numbered points list"><span class="sh-dot"></span>Points list</div>
+            </div>
+          </div>
+          <div id="lightWrap" style="position:relative;display:inline-block">
+            <button class="house-map-btn" id="lightBtn" type="button">Light</button>
+            <div class="showhide-menu" id="lightMenu">
+              <div class="sh-item" id="dayNightBtn" title="Night makes vision depend on light sources and each token's senses"><span class="sh-dot"></span><span id="dayNightLabel">Night</span></div>
+            </div>
+          </div>
+        </div>
+        <div id="effectsWrap" style="display:none;position:relative">
+          <button class="house-map-btn" id="effectsBtn" type="button">Effects</button>
+          <div class="effects-popover" id="effectsPopover">
+            <label>Shape</label>
+            <div class="fx-row">
+              <div class="fx-chip" data-kind="cone">Cone</div>
+              <div class="fx-chip" data-kind="line">Line</div>
+              <div class="fx-chip" data-kind="cells">Paint</div>
+            </div>
+            <label>Effect</label>
+            <div class="fx-row">
+              <div class="fx-chip on" data-style="fire">Fire</div>
+              <div class="fx-chip" data-style="poison">Poison</div>
+            </div>
+            <div class="fx-row" style="margin-top:4px">
+              <div class="fx-chip" data-style="acid">Acid</div>
+              <div class="fx-chip" data-style="darkness">Dark</div>
+            </div>
+            <div class="fx-row" style="margin-top:4px">
+              <div class="fx-chip" data-style="magic">Magic</div>
+              <div class="fx-chip" data-style="water">Water</div>
+            </div>
+            <div class="fx-row" style="margin-top:4px">
+              <div class="fx-chip" data-style="custom">Custom</div>
+              <div class="fx-chip-spacer"></div>
+            </div>
+            <div class="fx-split">
+              <div class="fx-split-col">
+                <label for="effectWidth">Line width (cells)</label>
+                <input type="number" id="effectWidth" min="1" max="20" step="1" value="1">
+              </div>
+              <div class="fx-split-col">
+                <label>Custom colour</label>
+                <div class="fx-swatch" id="fxSwatch" title="Current custom colour"></div>
+              </div>
+            </div>
+            <div class="fx-picker" id="fxPicker">
+              <!-- Quick palette first: most of the time one of these is what you
+                   want, and reaching for the sliders is the exception. -->
+              <div class="fx-palette" id="fxPalette"></div>
+              <label for="fxHue">Hue</label>
+              <input type="range" id="fxHue" class="fx-slider fx-hue" min="0" max="360" step="1" value="285">
+              <label for="fxSat">Saturation</label>
+              <input type="range" id="fxSat" class="fx-slider" min="0" max="100" step="1" value="78">
+              <label for="fxBri">Brightness</label>
+              <input type="range" id="fxBri" class="fx-slider" min="0" max="100" step="1" value="94">
+            </div>
+            <div class="fx-actions">
+              <button type="button" id="fxUndoBtn">Undo</button>
+              <button type="button" id="fxClearBtn" class="fx-danger">Clear all</button>
+            </div>
+            <div class="fx-hint">Pick a shape, then drag on the map. Cone and line go origin to target; paint sweeps cells. Click the shape again to stop.</div>
+          </div>
+        </div>
         <div id="hexGridWrap" style="display:none;position:relative">
           <button class="house-map-btn" id="hexGridBtn" type="button">Hex Grid</button>
           <div class="hexgrid-popover" id="hexGridPopover">
@@ -80,13 +154,18 @@
           </div>
         </div>
         <div id="newMenuWrap" style="display:none;position:relative">
-          <button class="house-map-btn" id="newMenuBtn" type="button">+ New ▾</button>
+          <button class="house-map-btn" id="newMenuBtn" type="button">Add ▾</button>
           <div class="map-action-menu" id="newMenuDropdown" style="display:none">
             <button type="button" class="map-action-menu-item" id="newPremisesItem">Premises</button>
             <button type="button" class="map-action-menu-item" id="newLabelItem">Label</button>
             <button type="button" class="map-action-menu-item" id="newMapItem">Map</button>
             <button type="button" class="map-action-menu-item" id="newPartyItem">Party Marker</button>
             <button type="button" class="map-action-menu-item" id="newTokenItem">Token</button>
+            <!-- Placement tools. These ARM a mode rather than creating something
+                 immediately, so they carry the gold dot to show they are live. -->
+            <div class="map-action-sep" id="newPlaceSep"></div>
+            <button type="button" class="map-action-menu-item place-item" id="wallModeBtn" title="Click the map to drop numbered points; they link in the order placed."><span class="sh-dot"></span>Vision points</button>
+            <button type="button" class="map-action-menu-item place-item" id="lightAddBtn" title="Click the map to drop a light source"><span class="sh-dot"></span>Add light</button>
           </div>
         </div>
       </div>
@@ -103,6 +182,13 @@
       <button type="button" class="map-zoom-reset" id="mapZoomReset" title="Fit the map to the window">Fit</button>
     </div>
     <div class="map-viewport" id="mapViewport">
+      <div id="wallPanel">
+        <div id="wallPanelHead">Vision points</div>
+        <div id="wallPanelBody">
+          <input type="number" id="wallSearch" placeholder="search by number" min="1">
+          <div id="wallList"></div>
+        </div>
+      </div>
       <div class="map-zoom-inner" id="mapZoomInner">
         <div class="map-frame" id="mapFrame"></div>
       </div>
@@ -189,11 +275,19 @@ function flushAllNotes() { activeNotesControllers.forEach(c => c.flush?.()); }
 window.addEventListener('beforeunload', flushAllNotes);
 window.addEventListener('pagehide', e => { if (!e.persisted) flushAllNotes(); });
 
+let npcSensesById = {};   // sheet id -> raw senses line, for night vision
+
 async function loadNpcIdMap() {
   try {
     const list = await fetch('/api/npc-sheets').then(r => r.json());
     npcIdByName = {};
-    (list.sheets || []).forEach(s => { if (s.name) npcIdByName[s.name] = s.npcId; });
+    npcSensesById = {};
+    (list.sheets || []).forEach(s => {
+      if (s.name) npcIdByName[s.name] = s.npcId;
+      // Night vision needs every token's senses at once, so keep them keyed by
+      // sheet id rather than fetching a sheet per token on each render.
+      if (s.npcId) npcSensesById[npcSlug(s.npcId)] = s.senses || '';
+    });
   } catch(_) {}
 }
 
@@ -365,6 +459,11 @@ function connectSSE() {
         // Map tokens: pool changes re-render; a token move glides to its new cell.
         if (data.type === 'tokenPool') { tokenPool = Array.isArray(data.pool) ? data.pool : []; renderTokens(); return; }
         if (data.type === 'tokenMove') { applyRemoteTokenMove(data); return; }
+        if (data.type === 'mapEffects') { applyRemoteEffects(data); return; }
+        if (data.type === 'mapDeleted') { applyRemoteMapDeleted(data); return; }
+        if (data.type === 'mapWalls')  { applyRemoteWalls(data); return; }
+        if (data.type === 'mapLights') { applyRemoteLights(data); return; }
+        if (data.type === 'mapNight')  { applyRemoteNight(data); return; }
         // Player-notes broadcast from NPC tool — update and refresh NPC cards
         if (data.type === 'playerNotes') {
           npcPlayerNotes = data.npcPlayerNotes != null ? data.npcPlayerNotes : npcPlayerNotes;
@@ -747,6 +846,17 @@ function toggleMapEditMode() {
 
   if (!mapEditMode) saveHouseMap();
 
+  // Leaving edit mode cancels any half-finished point drag, so a pointerup that
+  // never arrives cannot leave a point stuck to the cursor.
+  if (!mapEditMode && typeof wallDragId !== 'undefined' && wallDragId !== null) {
+    wallDragId = null;
+    if (typeof saveWalls === 'function') saveWalls();
+  }
+  if (!mapEditMode && typeof lightDragId !== 'undefined' && lightDragId !== null) {
+    lightDragId = null;
+    if (typeof saveLights === 'function') saveLights();
+  }
+
   buildMap();
 }
 
@@ -766,6 +876,12 @@ function initLocMap() {
     : ((EXTRA_MAPS[activeMapIndex - 1] || {}).locPositions || {});
   Object.keys(saved).forEach(id => {
     const p = saved[id];
+    // Reserved keys (__tokens__, __walls__, __lights__, __night__, __hexgrid__,
+    // __effects__, __party__) are NOT {x,y} positions — they are this map's
+    // layers. The {x,y} test below silently dropped every one of them, so tokens,
+    // walls, lights and day/night never reached the client even though the server
+    // sent them. Carry them through untouched.
+    if (id.startsWith('__')) { LOC_MAP[id] = p; return; }
     if (p && typeof p.x === 'number' && typeof p.y === 'number') {
       LOC_MAP[id] = { x: roundPos(p.x), y: roundPos(p.y) };
     }
@@ -1251,6 +1367,13 @@ function buildMap() {
     });
   }
   renderTokens();   // token instances sit above markers/labels
+  renderEffects();  // area effects sit above the grid, below tokens
+  mountEffectHandlers();
+  renderVision();   // wall points + light markers
+  renderFog();      // fog sits ABOVE tokens so it can hide them
+  mountVisionHandlers();
+  mountWallPanel();
+  renderWallList();
 }
 
 function goToMapAndSelectHouse(houseId) {
@@ -1277,8 +1400,12 @@ function setMapLabelsVisible(visible) {
     const hidden = marker && marker.classList.contains('disabled');
     l.classList.toggle('visible', visible && !hidden);
   });
-  const btn = document.getElementById('mapLabelsBtn');
-  if (btn) btn.textContent = visible ? 'Hide locations' : 'Show locations';
+  // The button is no longer a locations toggle — it opens the Show / hide menu,
+  // which carries Locations and Vision points. (Token view moved to a token's own
+  // right-click menu, where it names the creature.) Its label is fixed in
+  // the markup; rewriting it here is what kept resurrecting "Show locations" on
+  // every page load, since this runs once at startup.
+  refreshShowHideMenu();
 }
 
 // ─── SIDEBAR ─────────────────────────────────────────────────────────────────
@@ -1955,6 +2082,8 @@ function switchToMap(index) {
     }
   }
   if (typeof loadHexGridFromState === 'function') loadHexGridFromState();   // this map's own grid
+  // Day/night is per map too, so the row has to be repainted on every switch.
+  if (typeof refreshDayNightUI === 'function') refreshDayNightUI();
   applyMapImage();
   updateMapTitleUI();
   rebuildContent();
@@ -2030,14 +2159,73 @@ function updateMapTitleUI() {
 // Append a clickable switch-to entry for each map into the dropdown.
 function _appendMapSwitchItems(dd, allMaps) {
   allMaps.forEach((m, i) => {
+    // Each extra map carries its own delete control. The town's own map (index 0)
+    // has none — it is the town, not an attachment, and removing it would leave
+    // nothing to switch back to.
+    const row = document.createElement('div');
+    row.className = 'map-switch-row';
+
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'map-action-menu-item';
     item.textContent = m.label;
     if (i === activeMapIndex) item.style.color = 'var(--gold)';
     item.addEventListener('click', () => { dd.style.display = 'none'; switchToMap(i); });
-    dd.appendChild(item);
+    row.appendChild(item);
+
+    if (i > 0) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'map-switch-del';
+      del.textContent = '×';
+      del.title = 'Delete this map';
+      del.addEventListener('click', ev => {
+        ev.stopPropagation();          // never switch to the map we are deleting
+        deleteMapAt(i, m.label);
+      });
+      row.appendChild(del);
+    }
+    dd.appendChild(row);
   });
+}
+
+// Delete an extra map, with a confirmation that names it and spells out what is
+// lost — the positions, tokens, walls and lights all live inside the map entry,
+// so this is not recoverable from the UI.
+async function deleteMapAt(index, label) {
+  const name = label || ('Map ' + index);
+  const NL = String.fromCharCode(10);
+  const ok = confirm(
+    'Delete "' + name + '"?' + NL + NL +
+    'This removes the map and everything placed on it: location and premise ' +
+    'positions, tokens, vision points, lights and effects.' + NL + NL +
+    'This cannot be undone.'
+  );
+  if (!ok) return;
+
+  const dd = document.getElementById('mapSwitchDropdown');
+  if (dd) dd.style.display = 'none';
+
+  try {
+    const res = await fetch('/api/town/' + TOWN_SLUG_API + '/delete-map', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mapIndex: index })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { alert('Could not delete the map: ' + (data.error || res.status)); return; }
+
+    EXTRA_MAPS.splice(index - 1, 1);
+    // Follow the same rule the server applied, so this tab agrees with the saved
+    // state: the open map falls back to the town map, later maps shift down.
+    if (activeMapIndex === index) switchToMap(0);
+    else {
+      if (activeMapIndex > index) activeMapIndex -= 1;
+      updateMapTitleUI();
+      rebuildContent();
+    }
+  } catch (e) {
+    alert('Could not delete the map: ' + e.message);
+  }
 }
 
 async function removeActiveMapImage() {
@@ -2307,7 +2495,7 @@ function removePartyMarker() {
 // displayed. hexCellPx() converts to screen px for drawing, so a window resize
 // changes the overlay's pixel size and the cell's pixel size by the SAME factor
 // and the grid stays locked to the terrain. Only the cell-size input changes it.
-let hexGrid = { on: false, scale: 35 };
+let hexGrid = { on: true, scale: 35 };   // default ON; per-map state overrides
 let hexGridEl = null;
 let _hexSaveTimer = null;
 
@@ -2382,10 +2570,14 @@ function applyHexGrid() {
   // The grid cells just moved/resized → re-snap every token onto the new cell positions and
   // update their size (sizeHexes × the new cell width). Keeps tokens locked to the grid.
   if (typeof renderTokens === 'function') renderTokens();
+  // Effects share the grid's coordinate system, so they re-anchor with it.
+  if (typeof renderEffects === 'function') renderEffects();
+  if (typeof renderVision === 'function') renderVision();
+  if (typeof renderFog === 'function') renderFog();
 }
 
 // Read the CURRENT map's grid state (LOC_MAP is the active map's loc positions). A map
-// with no saved grid defaults to off / 35px cell size.
+// with no saved grid defaults to ON at 35px cell size.
 //
 // Stored `scale` is now in IMAGE px (see hexGrid above). Grids saved before that change
 // hold a screen-px number, which stays in the same 10–2000 range and keeps working — such a
@@ -2397,7 +2589,11 @@ function loadHexGridFromState() {
     hexGrid.on = !!g.on;
     hexGrid.scale = (Number.isFinite(g.scale) && g.scale > 0) ? Math.min(2000, Math.max(10, g.scale)) : 35;
   } else {
-    hexGrid.on = false; hexGrid.scale = 35;    // no per-map state yet
+    // A map that has never had its grid set gets one ON by default: these are
+    // battle maps, and measuring is the usual reason to open one. A map whose
+    // grid was explicitly turned OFF keeps that setting — the branch above reads
+    // the saved value, so this only applies the first time a map is seen.
+    hexGrid.on = true; hexGrid.scale = 35;
   }
   applyHexGrid();
 }
@@ -2672,8 +2868,17 @@ function canControlToken(pt) {
 // Load the global token pool + this player's assigned character (for the control check),
 // then render.
 function loadTokenPool() {
-  fetch('/api/whoami').then(r => r.json()).then(a => { _myCharacterId = (a.player && a.player.characterId) || ''; renderTokens(); }).catch(() => {});
-  fetch('/api/tokens').then(r => r.json()).then(d => { tokenPool = Array.isArray(d.pool) ? d.pool : []; renderTokens(); }).catch(() => {});
+  // Identity arrives asynchronously. Until it does, a player has no viewer, so the
+  // fog cannot be computed — it must be drawn once the character id lands, or the
+  // map stays unfogged until something else happens to trigger a render.
+  fetch('/api/whoami').then(r => r.json()).then(a => {
+    _myCharacterId = (a.player && a.player.characterId) || '';
+    renderTokens(); renderFog();
+  }).catch(() => {});
+  fetch('/api/tokens').then(r => r.json()).then(d => {
+    tokenPool = Array.isArray(d.pool) ? d.pool : [];
+    renderTokens(); renderFog();     // the viewer is a token, so the fog waits on this too
+  }).catch(() => {});
   ensureFrameResizeObserver();
 }
 
@@ -3224,20 +3429,1884 @@ function hexToPct(q, r) {
   return { x: ((box.left + p.x) / size.w) * 100, y: ((box.top + p.y) / size.h) * 100 };
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// AREA EFFECTS (cone / line / painted cells)
+// Spell and hazard areas drawn over the battle map. Everything is stored in HEX
+// COORDINATES — an origin cell plus a target cell — and re-projected to pixels on
+// every render. That is the same discipline tokens follow: nothing is cached in
+// screen px, so effects stay locked to the terrain through zoom and window resize.
+//
+// Per map, in LOC_MAP['__effects__'] = [{ id, kind, style, origin, target, width, cells }].
+// Only the DM can create or delete them; players receive them over SSE.
+// ────────────────────────────────────────────────────────────────────────────
+
+let effectsMode = null;      // null | 'cone' | 'line' | 'cells' — active drawing tool
+let effectStyle = 'fire';    // fire | poison | acid | darkness
+let fxDragFrom  = null;      // origin cell while dragging a cone/line
+let fxPaintSet  = null;      // Set of "q,r" while painting cells
+
+function mapEffects() {
+  if (!Array.isArray(LOC_MAP['__effects__'])) LOC_MAP['__effects__'] = [];
+  return LOC_MAP['__effects__'];
+}
+
+// ── hex maths ───────────────────────────────────────────────────────────────
+// Offset → cube coords, so we can measure true hex distance. The grid here has
+// EVEN rows shifted right by w/2 (see hexToPixel), which is the "even-r" layout.
+function hexToCube(q, r) {
+  const x = q - ((r + (r & 1)) >> 1);
+  return { x, z: r, y: -x - r };
+}
+function hexDistance(a, b) {
+  const A = hexToCube(a.q, a.r), B = hexToCube(b.q, b.r);
+  return Math.max(Math.abs(A.x - B.x), Math.abs(A.y - B.y), Math.abs(A.z - B.z));
+}
+
+// Which cells does a cone cover? A 5e cone is as wide as it is long, spreading from
+// a point. Rather than approximate that with hex-direction maths (which drifts badly
+// at short range), we select cells by distance from the origin plus angular deviation
+// from the origin→target direction, measured on real pixel centres. That keeps the
+// shape honest at every size and orientation.
+function coneCells(origin, target) {
+  const o = hexToPixel(origin.q, origin.r);
+  const t = hexToPixel(target.q, target.r);
+  const dx = t.x - o.x, dy = t.y - o.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return [];
+  const dirA = Math.atan2(dy, dx);
+  const range = hexDistance(origin, target);
+  const HALF = Math.PI / 6;             // 30 degrees each side => a 60 degree cone
+  const out = [];
+  // Search a bounding box of cells around the origin, then keep those inside the
+  // wedge. range+1 in each axis is comfortably past the cone's reach.
+  for (let r = origin.r - range - 1; r <= origin.r + range + 1; r++) {
+    for (let q = origin.q - range - 1; q <= origin.q + range + 1; q++) {
+      const d = hexDistance(origin, { q, r });
+      if (d === 0 || d > range) continue;
+      const p = hexToPixel(q, r);
+      let a = Math.atan2(p.y - o.y, p.x - o.x) - dirA;
+      while (a > Math.PI) a -= 2 * Math.PI;
+      while (a < -Math.PI) a += 2 * Math.PI;
+      if (Math.abs(a) <= HALF + 1e-6) out.push({ q, r });
+    }
+  }
+  return out;
+}
+
+// Cells along a line from origin to target, `width` cells thick. Walks the pixel
+// segment and takes the nearest cell at each step — simple, and it matches what the
+// players actually see drawn on the map.
+function lineCells(origin, target, width) {
+  const o = hexToPixel(origin.q, origin.r);
+  const t = hexToPixel(target.q, target.r);
+  const g = hexGeom();
+  const len = Math.hypot(t.x - o.x, t.y - o.y);
+  if (len < 1) return [{ q: origin.q, r: origin.r }];
+  const steps = Math.max(2, Math.ceil(len / (g.w * 0.35)));
+  const nx = -(t.y - o.y) / len, ny = (t.x - o.x) / len;   // unit normal, for thickness
+  const seen = new Set(), out = [];
+  const spread = Math.max(0, (width - 1) / 2);
+  for (let i = 0; i <= steps; i++) {
+    const px = o.x + (t.x - o.x) * (i / steps);
+    const py = o.y + (t.y - o.y) * (i / steps);
+    for (let k = -spread; k <= spread; k += 0.5) {
+      const c = pixelToHex(px + nx * k * g.w, py + ny * k * g.w);
+      const key = c.q + ',' + c.r;
+      if (!seen.has(key)) { seen.add(key); out.push(c); }
+    }
+  }
+  return out;
+}
+
+// The cells an effect currently occupies, whatever its kind.
+function effectCells(fx) {
+  if (fx.kind === 'cells') return Array.isArray(fx.cells) ? fx.cells : [];
+  if (fx.kind === 'cone')  return coneCells(fx.origin, fx.target);
+  if (fx.kind === 'line')  return lineCells(fx.origin, fx.target, fx.width || 1);
+  return [];
+}
+
+// One cell's hexagon as an SVG path. Pointy-top, matching the grid pattern exactly
+// so painted cells tile together with no seams between them.
+function hexPath(q, r) {
+  const g = hexGeom();
+  const c = hexToPixel(q, r);
+  const rad = g.h / 2;                 // centre → vertex
+  let d = '';
+  for (let i = 0; i < 6; i++) {
+    const ang = Math.PI / 180 * (60 * i - 90);   // -90deg puts a vertex at the top
+    const x = c.x + rad * Math.cos(ang);
+    const y = c.y + rad * Math.sin(ang);
+    d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+  }
+  return d + 'Z';
+}
+
+// Gradient defs for the four styles. Radial, so the centre reads hot and the edge
+// falls off — it stops a large area from becoming a flat slab of colour.
+// One radial gradient for a custom-coloured effect: bright in the middle, fading
+// at the edge, matching how the preset styles are built so a custom area sits
+// alongside them without looking like a different feature.
+function customGradient(id, hex) {
+  const { h, s, b } = hexToHsb(hex);
+  const core = hsbToHex(h, Math.max(0, s - 18), Math.min(100, b + 6));
+  const edge = hsbToHex(h, Math.min(100, s + 10), Math.max(0, b - 30));
+  return '<defs><radialGradient id="' + id + '" cx="50%" cy="50%" r="65%">' +
+    '<stop offset="0%" stop-color="' + core + '" stop-opacity=".70"/>' +
+    '<stop offset="55%" stop-color="' + hex + '" stop-opacity=".56"/>' +
+    '<stop offset="100%" stop-color="' + edge + '" stop-opacity=".42"/>' +
+  '</radialGradient></defs>';
+}
+
+function effectDefs() {
+  return '<defs>' +
+    '<radialGradient id="fxFireGrad" cx="50%" cy="50%" r="65%">' +
+      '<stop offset="0%" stop-color="#ffe14a" stop-opacity=".72"/>' +
+      '<stop offset="55%" stop-color="#ff8c1a" stop-opacity=".58"/>' +
+      '<stop offset="100%" stop-color="#d92b0e" stop-opacity=".42"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="fxPoisonGrad" cx="50%" cy="50%" r="65%">' +
+      '<stop offset="0%" stop-color="#b6f06a" stop-opacity=".60"/>' +
+      '<stop offset="60%" stop-color="#49a326" stop-opacity=".52"/>' +
+      '<stop offset="100%" stop-color="#1e5c14" stop-opacity=".44"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="fxAcidGrad" cx="50%" cy="50%" r="65%">' +
+      '<stop offset="0%" stop-color="#f2ff5c" stop-opacity=".66"/>' +
+      '<stop offset="55%" stop-color="#c2dd18" stop-opacity=".54"/>' +
+      '<stop offset="100%" stop-color="#6f8a06" stop-opacity=".44"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="fxDarkGrad" cx="50%" cy="50%" r="70%">' +
+      '<stop offset="0%" stop-color="#05040a" stop-opacity=".88"/>' +
+      '<stop offset="70%" stop-color="#0b0916" stop-opacity=".82"/>' +
+      '<stop offset="100%" stop-color="#191430" stop-opacity=".70"/>' +
+    '</radialGradient>' +
+    // Magic: a strongly violet blue, so it never reads as water or as a plain
+    // blue glow. This is the "something arcane is happening here" colour.
+    '<radialGradient id="fxMagicGrad" cx="50%" cy="50%" r="65%">' +
+      '<stop offset="0%" stop-color="#c4a6ff" stop-opacity=".72"/>' +
+      '<stop offset="55%" stop-color="#7b3fe4" stop-opacity=".60"/>' +
+      '<stop offset="100%" stop-color="#3d1499" stop-opacity=".48"/>' +
+    '</radialGradient>' +
+    // Water: the blue magic used to be. Reads as real water while staying clearly
+    // apart from the violet of a spell effect.
+    '<radialGradient id="fxWaterGrad" cx="50%" cy="50%" r="65%">' +
+      '<stop offset="0%" stop-color="#8fb4ff" stop-opacity=".62"/>' +
+      '<stop offset="55%" stop-color="#3a5fe0" stop-opacity=".52"/>' +
+      '<stop offset="100%" stop-color="#1b2a8f" stop-opacity=".42"/>' +
+    '</radialGradient>' +
+  '</defs>';
+}
+
+// ── rendering ───────────────────────────────────────────────────────────────
+// One SVG layer holding every effect on this map, anchored to the displayed image
+// box exactly like the hex grid, so the two share one coordinate system.
+function renderEffects() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame) return;
+  let svg = frame.querySelector('#map-effects-overlay');
+  const box = (typeof mapImageBox === 'function') ? mapImageBox() : null;
+  const list = mapEffects();
+
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'map-effects-overlay');
+    // Insert straight after the hex grid, so effects sit above the grid but below
+    // tokens (renderTokens appends those afterwards).
+    const grid = frame.querySelector('#hex-grid-overlay');
+    if (grid && grid.nextSibling) frame.insertBefore(svg, grid.nextSibling);
+    else if (grid) frame.appendChild(svg);
+    else frame.insertBefore(svg, frame.firstChild);
+  }
+  if (box) {
+    svg.style.left   = box.left + 'px';
+    svg.style.top    = box.top + 'px';
+    svg.style.width  = box.w + 'px';
+    svg.style.height = box.h + 'px';
+    svg.setAttribute('viewBox', '0 0 ' + box.w + ' ' + box.h);
+  }
+  svg.classList.toggle('painting', !!effectsMode);
+
+  let html = effectDefs();
+  list.forEach(function (fx) {
+    const cells = effectCells(fx);
+    if (!cells.length) return;
+    // Union of the cell hexes drawn as ONE path: no internal seams, and a single
+    // gradient spans the whole area instead of repeating per cell.
+    const d = cells.map(function (c) { return hexPath(c.q, c.r); }).join(' ');
+    // A custom effect needs its OWN gradient, since each one can be a different
+    // colour. The four preset styles share the gradients in effectDefs().
+    let fill = '';
+    if (fx.style === 'custom') {
+      const gid = 'fxg_' + fx.id;
+      html += customGradient(gid, fx.color || '#c86ef0');
+      fill = ' fill="url(#' + gid + ')" stroke="' + escHtml(fx.color || '#c86ef0') + '"';
+    }
+    html += '<g class="map-effect fx-' + fx.style + '" data-fx="' + fx.id + '">' +
+            '<path class="fx-body" d="' + d + '"' + fill + ' fill-rule="nonzero"/>';
+    if (fx.label) {
+      const p = hexToPixel(fx.target.q, fx.target.r);
+      html += '<text class="fx-label" x="' + p.x.toFixed(1) + '" y="' + (p.y - 4).toFixed(1) + '">' +
+              escHtml(fx.label) + '</text>';
+    }
+    html += '</g>';
+  });
+  // Live preview while the DM drags out a cone/line or sweeps cells.
+  if (fxDragFrom && fxDragFrom.preview && fxDragFrom.preview.length) {
+    const d = fxDragFrom.preview.map(function (c) { return hexPath(c.q, c.r); }).join(' ');
+    // The preview is held STILL — a blinking shape is hard to aim with, and the
+    // group opacity would otherwise multiply against the blink and read as flicker.
+    let pfill = '';
+    if (effectStyle === 'custom') {
+      html += customGradient('fxg_preview', effectColor);
+      pfill = ' fill="url(#fxg_preview)" stroke="' + escHtml(effectColor) + '"';
+    }
+    html += '<g class="map-effect fx-' + effectStyle + ' fx-preview">' +
+            '<path class="fx-body" d="' + d + '"' + pfill + ' fill-rule="nonzero"/></g>';
+  }
+  svg.innerHTML = html;
+
+  // Fire is a light source, so the committed set of effects changing means the
+  // lighting changed too. Only at night — in day the fog is uniformly bright and
+  // nothing here can alter it — and never mid-drag, where this runs on every
+  // pointer move and the preview is not yet a real effect.
+  if (isNight() && !fxDragFrom) refreshFireLighting();
+}
+
+// Has the set of BURNING cells actually changed since the fog was last drawn?
+// Effects redraw for many reasons (opacity, a colour swap, a poison cloud moving)
+// and none of those touch the light, so compare the fire footprint and skip the
+// fog work when it is unchanged. Without this, painting a poison cloud would
+// re-run full-map vision for every token on every stroke.
+let _fireSig = '';
+function fireSignature() {
+  return fireLights()
+    .map(L => L.cells.map(c => c.q + ',' + c.r).sort().join(' '))
+    .sort().join('|');
+}
+function refreshFireLighting(force) {
+  const sig = fireSignature();
+  if (!force && sig === _fireSig) return;
+  _fireSig = sig;
+  if (typeof renderFog === 'function') renderFog();
+  if (typeof refreshTokenVisibilityLive === 'function') refreshTokenVisibilityLive();
+}
+
+// Persist this map's effects and tell every other open tool.
+function saveEffects() {
+  fetch('/api/map-effects', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ town: TOWN_SLUG_API, mapIndex: activeMapIndex, effects: mapEffects() })
+  }).catch(function () {});
+}
+
+// SSE: another tool changed this map's effects.
+function applyRemoteEffects(d) {
+  if (String(d.town || '') !== String(TOWN_SLUG_API) || (parseInt(d.mapIndex, 10) || 0) !== activeMapIndex) return;
+  LOC_MAP['__effects__'] = Array.isArray(d.effects) ? d.effects : [];
+  renderEffects();
+}
+
+// ── DM interaction ──────────────────────────────────────────────────────────
+// Cone and line are dragged: press at the origin, release at the target. Cells are
+// painted: press and sweep. Everything resolves to cell coords, so a drag that ends
+// off the grid still lands on a sane cell.
+function effectPointFromEvent(ev) {
+  const frame = document.getElementById('mapFrame');
+  const box   = mapImageBox();
+  if (!frame || !box) return null;
+  const rect = frame.getBoundingClientRect();
+  const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+  // viewport px → frame-relative UNSCALED px → image-box relative px. Dividing the
+  // zoom out here is the same correction frameRenderSize() makes; without it the
+  // picked cell drifts as soon as the map is zoomed.
+  const fx = (ev.clientX - rect.left) / z - box.left;
+  const fy = (ev.clientY - rect.top) / z - box.top;
+  return pixelToHex(fx, fy);
+}
+
+function beginEffectDrag(ev) {
+  // Players may draw effects too — the panel is open to them, so this must not
+  // require IS_DM. The only gate is having a shape armed. (Undo/Clear are still
+  // scoped by author, so a player cannot rub out the DM's shapes.)
+  if (!effectsMode) return;
+  if (ev.button !== 0) return;     // left button only; right-click must not draw
+  const cell = effectPointFromEvent(ev);
+  if (!cell) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (effectsMode === 'cells') {
+    fxPaintSet = new Set([cell.q + ',' + cell.r]);
+    fxDragFrom = { origin: cell, preview: [cell] };
+  } else {
+    fxDragFrom = { origin: cell, preview: [] };
+  }
+  renderEffects();
+}
+
+function moveEffectDrag(ev) {
+  if (!fxDragFrom) return;
+  const cell = effectPointFromEvent(ev);
+  if (!cell) return;
+  if (effectsMode === 'cells') {
+    fxPaintSet.add(cell.q + ',' + cell.r);
+    fxDragFrom.preview = Array.from(fxPaintSet).map(function (k) {
+      const p = k.split(','); return { q: +p[0], r: +p[1] };
+    });
+  } else if (effectsMode === 'cone') {
+    fxDragFrom.preview = coneCells(fxDragFrom.origin, cell);
+    fxDragFrom.target = cell;
+  } else {
+    fxDragFrom.preview = lineCells(fxDragFrom.origin, cell, effectWidth());
+    fxDragFrom.target = cell;
+  }
+  renderEffects();
+}
+
+function endEffectDrag() {
+  if (!fxDragFrom) return;
+  const origin = fxDragFrom.origin;
+  const target = fxDragFrom.target || origin;
+  const kind = effectsMode;
+  const fx = {
+    id: 'fx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    kind: kind, style: effectStyle, origin: origin, target: target,
+    width: effectWidth(), label: '',
+    // Carried on every effect, but only read for style 'custom'. Storing it
+    // regardless means switching an effect to custom later needs no migration.
+    color: effectColor,
+    // Who drew it. Used so a player's Undo only reaches their own shapes and
+    // never rubs out the DM's, and so Clear all can be scoped the same way.
+    by: IS_DM ? 'dm' : (_myCharacterId || 'player')
+  };
+  if (kind === 'cells') {
+    fx.cells = Array.from(fxPaintSet || []).map(function (k) {
+      const p = k.split(','); return { q: +p[0], r: +p[1] };
+    });
+    if (!fx.cells.length) { fxDragFrom = null; fxPaintSet = null; return; }
+  } else if (hexDistance(origin, target) === 0) {
+    // A click with no drag would make a zero-length cone/line — discard it.
+    fxDragFrom = null; return;
+  }
+  mapEffects().push(fx);
+  fxDragFrom = null; fxPaintSet = null;
+  renderEffects();
+  saveEffects();
+}
+
+function effectWidth() {
+  const el = document.getElementById('effectWidth');
+  return Math.max(1, Math.min(20, parseInt(el && el.value, 10) || 1));
+}
+
+function setEffectsMode(mode) {
+  effectsMode = (effectsMode === mode) ? null : mode;
+  document.querySelectorAll('.fx-chip[data-kind]').forEach(function (c) {
+    c.classList.toggle('on', c.dataset.kind === effectsMode);
+  });
+  const btn = document.getElementById('effectsBtn');
+  if (btn) btn.classList.toggle('effects-on', !!effectsMode);
+  renderEffects();
+}
+
+// ── custom effect colour ────────────────────────────────────────────────────
+// Stored as a hex string, edited as HSB. Hue/saturation/brightness is the useful
+// axis set for this job: pick the colour with hue, then dial how washed-out and
+// how bright it is, which is exactly how a fire differs from a poison cloud.
+let effectColor = '#c86ef0';
+
+function hsbToHex(h, s, b) {
+  s /= 100; b /= 100;
+  const k = n => (n + h / 60) % 6;
+  const f = n => b * (1 - s * Math.max(0, Math.min(k(n), 4 - k(n), 1)));
+  const to = v => Math.round(v * 255).toString(16).padStart(2, '0');
+  return '#' + to(f(5)) + to(f(3)) + to(f(1));
+}
+function hexToHsb(hex) {
+  let c = String(hex || '').replace('#', '');
+  if (c.length === 3) c = c.split('').map(x => x + x).join('');
+  const r = parseInt(c.slice(0, 2), 16) / 255;
+  const g = parseInt(c.slice(2, 4), 16) / 255;
+  const b = parseInt(c.slice(4, 6), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) {
+    if (mx === r)      h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else               h = 60 * ((r - g) / d + 4);
+  }
+  if (h < 0) h += 360;
+  return { h: Math.round(h), s: Math.round(mx ? (d / mx) * 100 : 0), b: Math.round(mx * 100) };
+}
+
+// A spread of ready-made colours: the six hues a DM actually reaches for, each in
+// a bright and a deep version, plus neutrals for smoke and ice.
+const FX_PALETTE = [
+  '#ff4d4d', '#ff8c1a', '#ffd21f', '#5ad84a', '#2fb8c8', '#4d8cff', '#a24dff', '#ff4dc4',
+  '#a11212', '#a35200', '#a38a00', '#2c7a22', '#176b75', '#254f9e', '#5c1f9e', '#9e2277',
+  '#ffffff', '#c9d4e0', '#8a97a8', '#4a5568', '#20242c', '#000000'
+];
+
+function buildFxPalette() {
+  const host = document.getElementById('fxPalette');
+  if (!host || host._built) return;
+  host._built = true;
+  FX_PALETTE.forEach(col => {
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'fx-pal';
+    sw.style.background = col;
+    sw.title = col;
+    sw.addEventListener('click', () => setEffectColor(col, true));
+    host.appendChild(sw);
+  });
+}
+
+// `syncSliders` is false while the sliders themselves are driving the change, so
+// they are not rewritten mid-drag (which would fight the user's pointer).
+function setEffectColor(hex, syncSliders) {
+  effectColor = hex;
+  const sw = document.getElementById('fxSwatch');
+  if (sw) sw.style.background = hex;
+  if (syncSliders) {
+    const { h, s, b } = hexToHsb(hex);
+    const H = document.getElementById('fxHue'), S = document.getElementById('fxSat'), B = document.getElementById('fxBri');
+    if (H) H.value = h; if (S) S.value = s; if (B) B.value = b;
+  }
+  paintFxSliderTracks();
+  // Picking a colour is the whole reason to be in this panel, so switch to the
+  // custom style rather than making the DM click Custom as a second step.
+  if (effectStyle !== 'custom') setEffectStyle('custom');
+  else renderEffects();
+}
+
+// Show the actual result inside the slider tracks: the saturation and brightness
+// bars are drawn in the current hue, so they preview what dragging them will do.
+function paintFxSliderTracks() {
+  const H = document.getElementById('fxHue'), S = document.getElementById('fxSat'), B = document.getElementById('fxBri');
+  if (!H || !S || !B) return;
+  const h = +H.value, s = +S.value, b = +B.value;
+  S.style.background = 'linear-gradient(90deg,' + hsbToHex(h, 0, b) + ',' + hsbToHex(h, 100, b) + ')';
+  B.style.background = 'linear-gradient(90deg,#000,' + hsbToHex(h, s, 100) + ')';
+}
+
+function readFxSliders() {
+  const h = +document.getElementById('fxHue').value;
+  const s = +document.getElementById('fxSat').value;
+  const b = +document.getElementById('fxBri').value;
+  setEffectColor(hsbToHex(h, s, b), false);
+}
+
+function setEffectStyle(style) {
+  effectStyle = style;
+  document.querySelectorAll('.fx-chip[data-style]').forEach(function (c) {
+    c.classList.toggle('on', c.dataset.style === style);
+  });
+}
+
+// Undo removes the last effect YOU drew. The DM can undo anything, since the DM
+// owns the board; a player walking back their own fireball must not delete the
+// hazard the DM just placed.
+function undoEffect() {
+  const list = mapEffects();
+  if (!list.length) return;
+  const mine = IS_DM ? 'dm' : (_myCharacterId || 'player');
+  let idx = -1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (IS_DM || (list[i].by || 'dm') === mine) { idx = i; break; }
+  }
+  if (idx < 0) return;                 // nothing of yours left to undo
+  list.splice(idx, 1);
+  renderEffects();
+  saveEffects();
+}
+
+// Clear all wipes the board for the DM. For a player it clears only their own
+// effects — the button is in their panel, so it has to mean something, but it
+// cannot be a way to erase the DM's work.
+function clearEffects() {
+  const list = mapEffects();
+  if (!list.length) return;
+  if (IS_DM) {
+    LOC_MAP['__effects__'] = [];
+  } else {
+    const mine = _myCharacterId || 'player';
+    const kept = list.filter(e => (e.by || 'dm') !== mine);
+    if (kept.length === list.length) return;      // nothing of yours to clear
+    LOC_MAP['__effects__'] = kept;
+  }
+  renderEffects();
+  saveEffects();
+}
+
+// Wire pointer handlers on the frame once; they no-op unless a mode is active, so
+// this never interferes with dragging tokens or markers.
+function mountEffectHandlers() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame || frame._fxWired) return;
+  frame._fxWired = true;
+  frame.addEventListener('pointerdown', beginEffectDrag, true);
+  window.addEventListener('pointermove', moveEffectDrag);
+  window.addEventListener('pointerup', endEffectDrag);
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// VISION: WALLS, LIGHT SOURCES, AND THE FOG OVERLAY
+//
+// Walls are numbered points joined by straight segments. A segment blocks line of
+// sight: if the line from a viewer's cell centre to a target cell centre crosses
+// any segment, that cell is hidden.
+//
+// Light sources illuminate a radius measured in HEX LAYERS, and are themselves
+// blocked by walls — a lantern behind a wall does not light the far side.
+//
+// Fog is OFF by default and revealed on demand: the DM picks a token and presses
+// "Show view", which paints everything that token cannot see. Three tiers:
+//   lit      — inside a light source and visible          → untouched
+//   dim      — visible, no light, but within darkvision   → drained of colour
+//   dark     — not visible, or beyond every sense         → black
+//
+// Everything is stored in HEX COORDS (LOC_MAP['__walls__'] / ['__lights__']) and
+// re-projected on render, so it survives zoom and window resize like tokens.
+// ────────────────────────────────────────────────────────────────────────────
+
+let selectedTokenId = null; // poolId of the token whose view 'Show view' uses
+let wallMode    = false;    // DM is placing points
+let lastPlacedPoint = null; // chain successive placements into a wall run
+let snapHoverId = null;     // point the cursor would snap to, for feedback
+let wallDragId  = null;     // wall point being dragged in Edit positions mode
+let lightDragId = null;     // light source being dragged in Edit positions mode
+let wallsVisible = false;   // Show/hide menu: force the points+lines on
+let linkFrom    = null;     // point id awaiting a partner in the link UI
+let visionFor   = null;     // poolId whose view is being shown, or null for no fog
+let lightPlaceMode = false; // next map click drops a light
+
+function mapWalls() {
+  const w = LOC_MAP['__walls__'];
+  if (!w || !Array.isArray(w.points)) LOC_MAP['__walls__'] = { points: [], links: [] };
+  if (!Array.isArray(LOC_MAP['__walls__'].links)) LOC_MAP['__walls__'].links = [];
+  return LOC_MAP['__walls__'];
+}
+function mapLights() {
+  if (!Array.isArray(LOC_MAP['__lights__'])) LOC_MAP['__lights__'] = [];
+  return LOC_MAP['__lights__'];
+}
+
+// Fire lights the room it burns in. A fire effect gives BRIGHT light in every
+// hex it covers and DIM light 10 ft. (2 hexes) beyond that — so a wall of flame
+// or a burning patch is its own light source at night, with no separate lamp to
+// place. Every other effect style (poison, acid, water, magic, custom) is unlit;
+// darkness is handled as its own thing and must never brighten anything.
+//
+// Returned as light sources with `cells` instead of a single q/r: the shape is a
+// blob, not a disc, so ambientLight measures from the NEAREST burning hex. The
+// existing point lights keep their {q,r,radius} form and are unaffected.
+const FIRE_DIM_HEXES = 2;                   // 10 ft. at 5 ft. per hex
+
+function fireLights() {
+  const out = [];
+  mapEffects().forEach(fx => {
+    if (fx.style !== 'fire') return;
+    const cells = effectCells(fx);
+    if (!cells.length) return;
+    out.push({
+      id: 'fire:' + (fx.id || ''),
+      cells,                                 // bright in all of these
+      radius: 0,                             // bright band is the cells themselves
+      dim: FIRE_DIM_HEXES,                   // and 2 hexes of dim around them
+      color: 'fire', custom: '#ffb347',
+      intensity: 0.8, fromEffect: true
+    });
+  });
+  return out;
+}
+
+// Every light that should be considered when lighting a cell: the DM's placed
+// lamps plus whatever the burning effects contribute. One accessor so no consumer
+// can forget the fire half.
+function allLights() {
+  const placed = mapLights();
+  const fires  = fireLights();
+  return fires.length ? placed.concat(fires) : placed;
+}
+
+// ── geometry ────────────────────────────────────────────────────────────────
+// Do segments AB and CD cross? Standard orientation test. Used to ask "does the
+// sight line from viewer to target pass through this wall?".
+function segIntersect(a, b, c, d) {
+  const o = (p, q, r) => {
+    const v = (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y);
+    return Math.abs(v) < 1e-9 ? 0 : (v > 0 ? 1 : 2);
+  };
+  const onSeg = (p, q, r) => q.x <= Math.max(p.x, r.x) + 1e-9 && q.x >= Math.min(p.x, r.x) - 1e-9 &&
+                             q.y <= Math.max(p.y, r.y) + 1e-9 && q.y >= Math.min(p.y, r.y) - 1e-9;
+  const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
+  if (o1 !== o2 && o3 !== o4) return true;
+  if (o1 === 0 && onSeg(a, c, b)) return true;
+  if (o2 === 0 && onSeg(a, d, b)) return true;
+  if (o3 === 0 && onSeg(c, a, d)) return true;
+  if (o4 === 0 && onSeg(c, b, d)) return true;
+  return false;
+}
+
+// Every wall segment as pixel endpoints, ready for intersection tests.
+function wallSegments() {
+  const w = mapWalls();
+  const byId = new Map(w.points.map(p => [p.id, p]));
+  const segs = [];
+  w.links.forEach(l => {
+    const A = byId.get(l[0]), B = byId.get(l[1]);
+    if (!A || !B) return;
+    segs.push({ a: pointPx(A), b: pointPx(B) });
+  });
+  return segs;
+}
+
+// Can `from` see `to`? False when any wall crosses the sight line. The endpoints
+// are pulled a hair towards each other so a wall that merely touches the viewer's
+// own cell centre doesn't blind it.
+function hasLineOfSight(from, to, segs) {
+  const a = hexToPixel(from.q, from.r);
+  const b = hexToPixel(to.q, to.r);
+  for (const s of segs) if (segIntersect(a, b, s.a, s.b)) return false;
+  return true;
+}
+
+// ── rendering: walls and lights ─────────────────────────────────────────────
+// Paint the Show/hide rows to match what is actually on screen.
+// Turn the token's-eye view on or off. Picks the selected token, or the only one
+// on the map when there is exactly one — the common case in a small fight.
+function refreshShowHideMenu() {
+  const menu = document.getElementById('showHideMenu');
+  if (!menu) return;
+  const state = { locations: !!mapLabelsVisible, points: !!wallsVisible };
+  menu.querySelectorAll('.sh-item').forEach(el => {
+    el.classList.toggle('on', !!state[el.dataset.what]);
+  });
+  // Vision points are a DM tool; players have no row for them at all.
+  menu.querySelectorAll('.sh-item[data-what="points"]')
+    .forEach(el => { el.style.display = IS_DM ? '' : 'none'; });
+}
+
+function renderVision() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame) return;
+  let svg = frame.querySelector('#map-vision-overlay');
+  const box = (typeof mapImageBox === 'function') ? mapImageBox() : null;
+
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'map-vision-overlay');
+    const fx = frame.querySelector('#map-effects-overlay');
+    if (fx && fx.nextSibling) frame.insertBefore(svg, fx.nextSibling);
+    else if (fx) frame.appendChild(svg);
+    else frame.insertBefore(svg, frame.firstChild);
+  }
+  if (box) {
+    svg.style.left = box.left + 'px'; svg.style.top = box.top + 'px';
+    svg.style.width = box.w + 'px';   svg.style.height = box.h + 'px';
+    svg.setAttribute('viewBox', '0 0 ' + box.w + ' ' + box.h);
+  }
+  svg.classList.toggle('placing', wallMode || lightPlaceMode);
+  // In Edit positions the points become draggable handles.
+  svg.classList.toggle('editing', !!(typeof mapEditMode !== 'undefined' && mapEditMode));
+
+  // Walls are BUILDING AIDS. They are drawn only while the DM is placing or
+  // editing them; the rest of the time they still block sight but are invisible,
+  // so the map is not covered in blue construction lines during play. Players
+  // never see them at all.
+  const showWalls = IS_DM && (wallMode || lightPlaceMode || mapEditMode || wallsVisible);
+  svg.classList.toggle('walls-hidden', !showWalls);
+
+  const w = mapWalls();
+  const byId = new Map(w.points.map(p => [p.id, p]));
+  // Computed once and reused for every light: walls clip each pool, and rebuilding
+  // the segment list per light would be needless work.
+  const lightSegs = wallSegments();
+  let html = '';
+
+  // Light pools first, so wall lines and point badges draw on top of them.
+  mapLights().forEach(L => {
+    const c = hexToPixel(L.q, L.r);
+    const col = lightColor(L);
+    // The pool is drawn as WHOLE HEXES, not a circle. The fog decides what is lit
+    // cell by cell, so a smooth circle disagreed with it around the rim: cells the
+    // rules counted as lit sat partly outside the glow and vice versa. Painting the
+    // same cells the fog measures keeps the two exactly aligned.
+    //
+    // Two bands, matching the light rules: bright out to the radius, dim to twice
+    // that. Walls block both, so a lantern does not glow through a door.
+    const brightCells = [], dimCells = [];
+    for (let rr = L.r - L.radius * 2 - 1; rr <= L.r + L.radius * 2 + 1; rr++) {
+      for (let qq = L.q - L.radius * 2 - 1; qq <= L.q + L.radius * 2 + 1; qq++) {
+        const cell = { q: qq, r: rr };
+        const dd = hexDistance(L, cell);
+        if (dd > L.radius * 2) continue;
+        if (!hasLineOfSight(L, cell, lightSegs)) continue;
+        (dd <= L.radius ? brightCells : dimCells).push(cell);
+      }
+    }
+    if (dimCells.length) {
+      html += '<path class="vis-light-pool" d="' + dimCells.map(x => hexPath(x.q, x.r)).join(' ') +
+              '" fill="' + col + '" opacity="' + (L.intensity * 0.14).toFixed(2) + '"/>';
+    }
+    if (brightCells.length) {
+      html += '<path class="vis-light-pool" d="' + brightCells.map(x => hexPath(x.q, x.r)).join(' ') +
+              '" fill="' + col + '" opacity="' + (L.intensity * 0.30).toFixed(2) + '"/>';
+    }
+    html += '<g class="vis-light" data-light="' + L.id + '" transform="translate(' +
+            c.x.toFixed(1) + ',' + c.y.toFixed(1) + ')">' +
+            '<circle class="vis-light-dot" r="7" fill="' + col + '"/>' +
+            '<circle class="vis-light-ring" r="10"/></g>';
+  });
+
+  // Wall segments.
+  w.links.forEach(l => {
+    const A = byId.get(l[0]), B = byId.get(l[1]);
+    if (!A || !B) return;
+    const pa = pointPx(A), pb = pointPx(B);
+    html += '<line class="vis-wall" x1="' + pa.x.toFixed(1) + '" y1="' + pa.y.toFixed(1) +
+            '" x2="' + pb.x.toFixed(1) + '" y2="' + pb.y.toFixed(1) + '"/>';
+  });
+
+  // Numbered point badges.
+  w.points.forEach(p => {
+    const c = pointPx(p);
+    // The point the NEXT placement will chain from gets its own highlight, so
+    // the DM can see where the run currently ends.
+    const sel = (linkFrom === p.id) ? ' vis-point-sel'
+              : (wallMode && snapHoverId === p.id) ? ' vis-point-snap'
+              : (wallMode && lastPlacedPoint === p.id) ? ' vis-point-chain' : '';
+    html += '<g class="vis-point' + sel + '" data-point="' + p.id + '" transform="translate(' +
+            c.x.toFixed(1) + ',' + c.y.toFixed(1) + ')">' +
+            '<circle r="9"/><text dy="3.5">' + p.id + '</text></g>';
+  });
+
+  svg.innerHTML = html;
+}
+
+function lightColor(L) {
+  if (L.color === 'white')  return '#fff6d8';
+  if (L.color === 'custom') return L.custom || '#ffb347';
+  return '#ff9a3c';                   // fire — warm, deliberately not intense
+}
+
+// ── senses and light ────────────────────────────────────────────────────────
+// A map is DAY by default: everything is lit, and vision is limited only by walls.
+// At NIGHT what a token sees depends on light sources and its own senses.
+//
+// 5e light has two bands, and darkvision shifts a creature UP one band:
+//   bright light  -> seen normally
+//   dim light     -> normally a penalty; darkvision reads it as bright
+//   darkness      -> normally blind; darkvision reads it as dim, in greyscale
+//
+// So a token with darkvision inside a lantern's bright radius sees in colour,
+// and the same token past the lantern sees in grey out to its darkvision range.
+// That mix is the whole point, so effective light is computed PER TOKEN.
+
+const FEET_PER_HEX = 5;   // one hex is a 5 ft. square, the 5e battle-map default
+
+// Parse a senses line ("darkvision 60 ft., passive Perception 12") into the one
+// fact we need: the best special sense and its range in HEXES. Monster sheets
+// carry this verbatim; character sheets now have a Senses field of the same shape.
+function parseSenses(text) {
+  const t = String(text || '').toLowerCase();
+  const grab = re => { const m = re.exec(t); return m ? Math.round(parseInt(m[1], 10) / FEET_PER_HEX) : 0; };
+  // A creature can have SEVERAL senses at once, with different ranges, and each
+  // one covers the distance it states — "blindsight 60 ft., darkvision 120 ft."
+  // means both are live: perfect sensing out to 60 ft. AND grey sight out to 120.
+  // Keeping only the "best" one silently threw away the longer darkvision, so a
+  // creature went blind past 60 ft. at night. All three are kept; which applies
+  // is decided per cell by distance, in perceivedLight.
+  const senses = {
+    truesight:  grab(/truesight\s+(\d+)/),
+    blindsight: grab(/blindsight\s+(\d+)/),
+    darkvision: grab(/darkvision\s+(\d+)/)
+  };
+  // `kind`/`range` name the most permissive sense. Kept so anything still reading
+  // those two fields (labels, tooltips, saved per-token overrides) behaves as before.
+  const best = senses.truesight  ? 'truesight'
+             : senses.blindsight ? 'blindsight'
+             : senses.darkvision ? 'darkvision'
+             : 'normal';
+  return { kind: best, range: senses[best] || 0, ...senses };
+}
+
+// A token's senses, from its sheet. Monsters keep them in monster_data.senses;
+// characters in char_data.senses. A per-token override wins over both, so an
+// invisible-in-the-dark exception can be set without editing the sheet.
+function tokenSenses(inst, pt) {
+  if (inst && inst.senses) return parseSenses(inst.senses);
+  const raw = pt ? (npcSensesById[npcSlug(pt.npcId || '')] || '') : '';
+  return raw ? parseSenses(raw) : { kind: 'normal', range: 0 };
+}
+
+// How brightly is `cell` lit? 'bright' | 'dim' | 'dark', before any senses.
+// A light reaches its radius at full strength and twice that dimly, and is itself
+// blocked by walls — a lantern behind a wall does not light the far side.
+// How far is `cell` from a light, and how far do its two bands reach? A placed
+// lamp is a point with `radius` bright and twice that dim. A fire effect is a
+// BLOB: bright in every hex it covers, dim `L.dim` hexes beyond the nearest one.
+function lightBands(L, cell) {
+  if (Array.isArray(L.cells)) {
+    // Nearest burning hex, found once and reused as the origin for the wall check.
+    let from = L.cells[0], d = Infinity;
+    for (const c of L.cells) {
+      const dd = hexDistance(c, cell);
+      if (dd < d) { d = dd; from = c; }
+      if (d === 0) break;                   // inside the fire, cannot get closer
+    }
+    return { d, bright: 0, dim: L.dim || 0, from };
+  }
+  return { d: hexDistance(L, cell), bright: L.radius, dim: L.radius * 2, from: L };
+}
+
+function ambientLight(cell, lights, segs) {
+  if (!isNight()) return 'bright';          // day: the sun lights everything
+  let best = 'dark';
+  for (const L of lights) {
+    const b = lightBands(L, cell);
+    if (b.d > b.dim) continue;
+    // Line of sight is checked from the part of the light nearest this cell, so a
+    // long wall of fire lights round a corner it actually reaches past.
+    if (!hasLineOfSight(b.from, cell, segs)) continue;
+    if (b.d <= b.bright) return 'bright';   // cannot do better than bright
+    best = 'dim';
+  }
+  return best;
+}
+
+// What this token actually perceives at `cell`: 'normal' (full colour),
+// 'grey' (visible but drained), or 'none' (cannot see it at all).
+// How far does one named sense reach on this creature? parseSenses stores every
+// sense it found; older or hand-built objects carry only {kind, range}, so fall
+// back to that when the named field is missing.
+function senseRange(senses, kind) {
+  if (!senses) return 0;
+  if (typeof senses[kind] === 'number') return senses[kind];
+  return senses.kind === kind ? (senses.range || 0) : 0;
+}
+
+// Distance from a TOKEN to a cell, measured from whichever hex of the token is
+// nearest — its outermost layer, not its anchor. A Huge creature occupies seven
+// hexes; something standing beside its flank is adjacent to the creature even
+// though it is 1 hex further from the anchor at the centre. Measuring from the
+// anchor alone silently shortened every sense and every reach by up to the
+// token's own radius. Size 1 is unaffected: the footprint is just the anchor.
+function tokenDistance(token, cell) {
+  const fp = (token && token.sizeHexes > 1 && typeof tokenFootprint === 'function')
+    ? tokenFootprint(token)
+    : null;
+  if (!fp || !fp.length) return hexDistance(token, cell);
+  let best = Infinity;
+  for (const c of fp) {
+    const d = hexDistance(c, cell);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function perceivedLight(cell, viewer, senses, lights, segs) {
+  const ambient = ambientLight(cell, lights, segs);
+  const dist = tokenDistance(viewer, cell);
+
+  // Each sense covers its OWN range, and a creature may have several at once.
+  // Test them best-first by what they grant, not by a single "kind": a creature
+  // with blindsight 60 ft. and darkvision 120 ft. sees perfectly to 60 and in
+  // grey from 60 to 120. Fall back to the next sense as each range runs out.
+  //
+  // `senses.truesight` etc. are absent on hand-made objects like {kind,range};
+  // reading through `senseRange` keeps those working.
+  const reach = k => senseRange(senses, k);
+
+  // Blindsight and truesight ignore light entirely, inside their range.
+  if (dist <= reach('truesight') || dist <= reach('blindsight')) return 'normal';
+
+  if (ambient === 'bright') return 'normal';
+
+  if (dist <= reach('darkvision')) {
+    // Darkvision shifts everything up one band, and renders it in greyscale.
+    return 'grey';                          // dim->bright and dark->dim both read as grey
+  }
+  // No special sense: dim light is still visible, just poorly. Darkness is not.
+  return ambient === 'dim' ? 'grey' : 'none';
+}
+
+function isNight() { return !!(LOC_MAP['__night__']); }
+
+// Paint the Day/Night row from the CURRENT state. Every path that can change the
+// state calls this — the toggle, a remote change, and loading a map — so the
+// label can never drift from what the map actually is.
+//
+// The row is an ACTION, so it names what pressing it will DO: it reads "Night"
+// while the map is in daylight. The filled dot is the state indicator, lit when
+// the map is at night. Labelling it with the current state instead made it read
+// "Night" on a daylit map, which looked like a bug.
+function refreshDayNightUI() {
+  const lbl = document.getElementById('dayNightLabel');
+  if (lbl) lbl.textContent = isNight() ? 'Day' : 'Night';
+  const item = document.getElementById('dayNightBtn');
+  if (item) {
+    item.classList.toggle('on', isNight());
+    item.title = isNight()
+      ? 'Currently night. Press to return to daylight.'
+      : 'Currently day. Press for night: vision then depends on light sources and each token’s senses.';
+  }
+}
+
+function setNight(on) {
+  LOC_MAP['__night__'] = !!on;
+  refreshDayNightUI();
+  renderFog(); renderTokens();
+  saveNight();
+}
+function saveNight() {
+  fetch('/api/map-night', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ town: TOWN_SLUG_API, mapIndex: activeMapIndex, night: isNight() })
+  }).catch(function () {});
+}
+
+// ── who can see whom ────────────────────────────────────────────────────────
+// The cells a token actually occupies. A size-1 token is its anchor cell; larger
+// ones spread outwards, which matters because a Huge creature is only concealed
+// when EVERY cell it stands on is unseen — one lit corner still gives it away.
+function tokenFootprint(inst) {
+  // MUST agree with hexFootprint(), which is what sizeTokenEl() uses to build the
+  // token's mask. They used to be two different shapes: this one returned a hex
+  // DISC of radius sizeHexes-1 (19 cells at size 3) while the token is actually
+  // drawn as centre-plus-ring (7 cells). The clip was then built from cells the
+  // creature does not occupy, so the visible mask spilled past the token — the
+  // "shadow spanning beyond its hexagons".
+  //
+  // One definition, used by both, means the clipped shape can never disagree with
+  // the drawn one again.
+  const step = Math.max(1, parseInt(inst.sizeHexes, 10) || 1);
+  return hexFootprint(inst.q, inst.r, step);
+}
+
+// Which of a token's cells can the viewer actually perceive? Returns the subset
+// of its footprint that is both unobstructed and lit enough to see — the basis
+// for clipping a token to the part that is genuinely visible. An empty result
+// means the token is entirely out of sight.
+// Can this viewer perceive `cell` at all? The single answer both the fog and the
+// token clipping ask for, so the two can never disagree.
+//
+// Walls block EVERY sense — blindsight and truesight included. What those two
+// ignore is LIGHT: within their range they perceive as if it were day, so night
+// and unlit cells make no difference to them. That is handled in perceivedLight.
+function canPerceiveCell(cell, viewer, senses, lights, segs) {
+  const sn = senses || { kind: 'normal', range: 0 };
+  if (!hasLineOfSight(viewer, cell, segs)) return false;
+  return perceivedLight(cell, viewer, sn, lights || [], segs) !== 'none';
+}
+
+function tokenVisibleCells(viewer, target, segs, senses, lights) {
+  const fp = tokenFootprint(target);
+  if (!viewer || viewer.poolId === target.poolId) return fp;   // always see yourself
+  const sn = senses || { kind: 'normal', range: 0 };
+  const ls = lights || [];
+  return fp.filter(cell => canPerceiveCell(cell, viewer, sn, ls, segs));
+}
+
+// The token whose eyes we are currently rendering through, or null when nobody's.
+// Two cases only, deliberately: the DM previewing with Token view, and a PLAYER
+// whose own token is on this map. Everyone else sees the map unfiltered, so the
+// display never quietly hides things from the DM during prep.
+function activeViewerInstance() {
+  const list = mapTokens();
+  if (visionFor) return list.find(t => t.poolId === visionFor) || null;
+  if (!IS_DM && _myCharacterId) {
+    return list.find(t => {
+      const pt = poolToken(t.poolId);
+      return pt && slug(pt.npcId || '') === slug(_myCharacterId);
+    }) || null;
+  }
+  return null;
+}
+
+// ── fog of war ──────────────────────────────────────────────────────────────
+// Paint over every cell the chosen token cannot see, plus a dim wash where it can
+// see but nothing lights the ground.
+function renderFog() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame) return;
+  let svg = frame.querySelector('#map-fog-overlay');
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('id', 'map-fog-overlay');
+    frame.appendChild(svg);            // above tokens: fog must be able to hide them
+  }
+  const box = (typeof mapImageBox === 'function') ? mapImageBox() : null;
+  if (box) {
+    svg.style.left = box.left + 'px'; svg.style.top = box.top + 'px';
+    svg.style.width = box.w + 'px';   svg.style.height = box.h + 'px';
+    svg.setAttribute('viewBox', '0 0 ' + box.w + ' ' + box.h);
+  }
+
+  // ONE viewer lookup decides everything. The previous version asked twice — once
+  // in a negated guard mixing visionFor and IS_DM, then again below — and the two
+  // could disagree, which is how a player ended up with no fog at all.
+  const inst = activeViewerInstance();
+  let grey = frame.querySelector('#map-grey-overlay');
+  if (!inst) {
+    svg.innerHTML = '';
+    svg.classList.add('hidden');
+    if (grey) grey.innerHTML = '';
+    return;
+  }
+  svg.classList.remove('hidden');
+
+  const segs = wallSegments();
+  const lights = allLights();          // placed lamps + burning fire effects
+  const box2 = box || { w: 0, h: 0 };
+  const g = hexGeom();
+  // Cover the whole displayed image, a little past the edges so no sliver is left.
+  const cols = Math.ceil(box2.w / g.w) + 2;
+  const rows = Math.ceil(box2.h / g.rowH) + 2;
+
+  // What this token perceives, cell by cell. Walls decide whether a cell can be
+  // seen at all; light and senses decide how well.
+  const senses = tokenSenses(inst, poolToken(inst.poolId));
+  const dark = [], dim = [];
+  for (let r = -1; r < rows; r++) {
+    for (let q = -1; q < cols; q++) {
+      const cell = { q, r };
+      if (!canPerceiveCell(cell, inst, senses, lights, segs)) { dark.push(cell); continue; }
+      // Perceivable — in colour, or drained by darkvision/dim light? Blindsight
+      // and truesight read as normal inside their range, which perceivedLight
+      // already returns, so this needs no special case.
+      const seen = perceivedLight(cell, inst, senses, lights, segs);
+      if (seen === 'grey') dim.push(cell);
+      // 'normal' needs no overlay at all.
+    }
+  }
+
+  // The dim tier must DESATURATE what is underneath, not tint it. CSS
+  // backdrop-filter is unreliable on an SVG <path> (it is specified for CSS
+  // boxes), which is why the greyed cells still showed colour. A real SVG filter
+  // applied through a <feImage>-free backdrop is not available either, so the
+  // effect is built from two stacked layers instead:
+  //   1. a saturating-out layer: white at low alpha with 'saturation' blending,
+  //      which removes colour without changing lightness;
+  //   2. a slight darkening wash, so dim reads as dimmer than lit.
+  // Both are clipped to exactly the dim cells.
+  // The desaturation lives in its OWN overlay. mix-blend-mode only blends against
+  // the backdrop of its stacking context, and #map-fog-overlay creates one (it is
+  // positioned with a z-index) — so a blending path INSIDE it would have nothing
+  // to blend with and would silently do nothing. A separate sibling element that
+  // itself carries the blend mode sees the map, tokens and lights behind it.
+  if (!grey) {
+    grey = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    grey.setAttribute('id', 'map-grey-overlay');
+    frame.appendChild(grey);
+  }
+  if (box) {
+    grey.style.left = box.left + 'px'; grey.style.top = box.top + 'px';
+    grey.style.width = box.w + 'px';   grey.style.height = box.h + 'px';
+    grey.setAttribute('viewBox', '0 0 ' + box.w + ' ' + box.h);
+  }
+  grey.innerHTML = dim.length
+    ? '<path class="fog-desaturate" d="' + dim.map(c => hexPath(c.q, c.r)).join(' ') + '"/>'
+    : '';
+
+  let html = '';
+  if (dim.length) {
+    html += '<path class="fog-dim" d="' + dim.map(c => hexPath(c.q, c.r)).join(' ') + '"/>';
+  }
+  if (dark.length) {
+    html += '<path class="fog-dark" d="' + dark.map(c => hexPath(c.q, c.r)).join(' ') + '"/>';
+  }
+  svg.innerHTML = html;
+}
+
+// ── persistence ─────────────────────────────────────────────────────────────
+function saveWalls() {
+  fetch('/api/map-walls', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ town: TOWN_SLUG_API, mapIndex: activeMapIndex, walls: mapWalls() })
+  }).catch(function () {});
+}
+function saveLights() {
+  fetch('/api/map-lights', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ town: TOWN_SLUG_API, mapIndex: activeMapIndex, lights: mapLights() })
+  }).catch(function () {});
+}
+// Another tab deleted a map. Drop it locally and follow the same index shift the
+// server applied, so every open tool agrees on which map is which.
+function applyRemoteMapDeleted(d) {
+  if (slug(d.town || '') !== slug(TOWN_SLUG_API)) return;
+  const idx = parseInt(d.mapIndex, 10);
+  if (!Number.isFinite(idx) || idx < 1) return;
+  if (!Array.isArray(EXTRA_MAPS) || !EXTRA_MAPS[idx - 1]) return;
+
+  EXTRA_MAPS.splice(idx - 1, 1);
+  if (activeMapIndex === idx) {
+    // The map under our feet just went away — fall back to the town map.
+    switchToMap(0);
+  } else {
+    if (activeMapIndex > idx) activeMapIndex -= 1;
+    updateMapTitleUI();
+    rebuildContent();
+  }
+}
+
+function applyRemoteWalls(d) {
+  // slug() both sides, matching applyRemoteTokenMove — the server always slugs
+  // before broadcasting, but comparing raw strings would silently drop events if
+  // that ever changed.
+  if (slug(d.town || '') !== slug(TOWN_SLUG_API) || (parseInt(d.mapIndex, 10) || 0) !== activeMapIndex) return;
+  LOC_MAP['__walls__'] = d.walls && Array.isArray(d.walls.points) ? d.walls : { points: [], links: [] };
+  renderVision(); renderFog(); renderWallList();
+  // A new or moved wall changes who can see whom, so tokens must be re-evaluated:
+  // dropping a wall in front of a player should hide what is now behind it.
+  if (activeViewerInstance()) renderTokens();
+}
+function applyRemoteNight(d) {
+  if (slug(d.town || '') !== slug(TOWN_SLUG_API) || (parseInt(d.mapIndex, 10) || 0) !== activeMapIndex) return;
+  LOC_MAP['__night__'] = !!d.night;
+  refreshDayNightUI();
+  renderFog(); renderTokens();
+}
+
+function applyRemoteLights(d) {
+  if (slug(d.town || '') !== slug(TOWN_SLUG_API) || (parseInt(d.mapIndex, 10) || 0) !== activeMapIndex) return;
+  LOC_MAP['__lights__'] = Array.isArray(d.lights) ? d.lights : [];
+  renderVision(); renderFog();
+  if (activeViewerInstance()) renderTokens();
+}
+
+// ── the wall points panel ───────────────────────────────────────────────────
+// Lists every numbered point with its links. Search by number, then connect to
+// another point by typing its number and pressing the green Connect button.
+function renderWallList() {
+  const host = document.getElementById('wallList');
+  if (!host) return;
+  const w = mapWalls();
+  const filter = (document.getElementById('wallSearch') || {}).value || '';
+  const want = parseInt(filter, 10);
+  const shown = w.points.filter(p => !filter || p.id === want);
+
+  if (!w.points.length) {
+    host.innerHTML = '<div class="wall-empty">No points yet. Choose <b>Add ▸ Vision points</b>, then click the map.</div>';
+    return;
+  }
+  host.innerHTML = shown.map(p => {
+    const mates = w.links.filter(l => l[0] === p.id || l[1] === p.id)
+                         .map(l => (l[0] === p.id ? l[1] : l[0]));
+    const chips = mates.length
+      ? mates.map(m => '<span class="wall-link" data-a="' + p.id + '" data-b="' + m + '" title="Remove link">' +
+                       m + ' <b>&times;</b></span>').join('')
+      : '<span class="wall-none">not linked</span>';
+    return '<div class="wall-row" data-point="' + p.id + '">' +
+             '<div class="wall-row-head"><span class="wall-num">' + p.id + '</span>' +
+               '<button class="wall-del" data-del="' + p.id + '" title="Delete point">&times;</button></div>' +
+             '<div class="wall-links">' + chips + '</div>' +
+             '<div class="wall-connect">' +
+               '<input type="number" class="wall-target" data-from="' + p.id + '" placeholder="to #" min="1">' +
+               '<button class="wall-go" data-from="' + p.id + '">Connect</button>' +
+             '</div>' +
+           '</div>';
+  }).join('') || '<div class="wall-empty">No point numbered ' + filter + '.</div>';
+}
+
+// Wall points live in PERCENT of the map image, so they can trace a doorway or a
+// pillar drawn on the art rather than snapping to grid cells. These two convert
+// between that and the pixel space everything else draws in.
+//
+// Legacy points saved as hex q/r are converted on read, so an existing wall keeps
+// working; the next save writes it back as percent.
+function pointPx(p) {
+  if (p.x !== undefined && p.y !== undefined) {
+    const box = mapImageBox();
+    if (!box) return { x: 0, y: 0 };
+    return { x: (p.x / 100) * box.w, y: (p.y / 100) * box.h };
+  }
+  return hexToPixel(p.q, p.r);          // legacy hex point
+}
+function pxToPointPct(px, py) {
+  const box = mapImageBox();
+  if (!box || !box.w || !box.h) return { x: 0, y: 0 };
+  return {
+    x: Math.max(0, Math.min(100, (px / box.w) * 100)),
+    y: Math.max(0, Math.min(100, (py / box.h) * 100))
+  };
+}
+// Pointer event → position on the map image, in image-box pixels.
+function eventToImagePx(ev) {
+  const frame = document.getElementById('mapFrame');
+  const box   = mapImageBox();
+  if (!frame || !box) return null;
+  const rect = frame.getBoundingClientRect();
+  const z = (typeof mapZoom === 'number' && mapZoom > 0) ? mapZoom / 100 : 1;
+  return {
+    x: (ev.clientX - rect.left) / z - box.left,
+    y: (ev.clientY - rect.top) / z - box.top
+  };
+}
+
+// The existing point closest to a click, if it is within snapping distance.
+// Returns null when the click is out in open space, so a genuinely new corner is
+// still created. The threshold scales with the grid, so it feels the same at any
+// zoom or cell size, and is capped so a very coarse grid doesn't swallow clicks
+// that were meant to be separate points.
+function nearestWallPoint(ev) {
+  const at = eventToImagePx(ev);
+  if (!at) return null;
+  // A fixed pixel radius, not a fraction of a hex: points are free-placed now, so
+  // the grid size says nothing about how close "close enough" should feel.
+  const SNAP = 16;
+  let best = null, bestD = Infinity;
+  for (const p of mapWalls().points) {
+    const c = pointPx(p);
+    const d = Math.hypot(at.x - c.x, at.y - c.y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return (best && bestD <= SNAP) ? best : null;
+}
+
+// `at` is a percent position {x,y}, or an existing point to reuse.
+function addWallPoint(at, reuse) {
+  const w = mapWalls();
+  const existing = reuse || null;
+  const id = existing ? existing.id
+                      : w.points.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+  if (!existing) w.points.push({ id, x: at.x, y: at.y });
+
+  // Points dropped one after another form a continuous wall: link each to the
+  // one before it. The chain is broken by clicking the Vision points item again
+  // (or leaving the mode), so the next wall starts fresh instead of joining back
+  // to this one. Placement order IS the wall's shape.
+  if (lastPlacedPoint !== null && lastPlacedPoint !== id) {
+    const lo = Math.min(lastPlacedPoint, id), hi = Math.max(lastPlacedPoint, id);
+    if (!w.links.some(l => l[0] === lo && l[1] === hi)) w.links.push([lo, hi]);
+  }
+  lastPlacedPoint = id;
+  renderVision(); renderFog(); renderWallList(); saveWalls();
+}
+
+// End the current run without leaving placement mode, so the DM can start a
+// separate wall (a second room, a pillar) without toggling the button off.
+function breakWallRun() {
+  lastPlacedPoint = null;
+  // Brief flash on the Vision points item, so it is obvious the run was cut and
+  // the next click will start a separate wall.
+  const b = document.getElementById('wallModeBtn');
+  if (b) { b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 220); }
+  renderVision();
+}
+function deleteWallPoint(id) {
+  const w = mapWalls();
+  // Never chain onto a point that no longer exists.
+  if (lastPlacedPoint === id) lastPlacedPoint = null;
+  w.points = w.points.filter(p => p.id !== id);
+  w.links  = w.links.filter(l => l[0] !== id && l[1] !== id);
+  renderVision(); renderFog(); renderWallList(); saveWalls();
+}
+function linkWallPoints(a, b) {
+  const w = mapWalls();
+  if (a === b) return;
+  if (!w.points.some(p => p.id === a) || !w.points.some(p => p.id === b)) return;
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  if (w.links.some(l => l[0] === lo && l[1] === hi)) return;   // already joined
+  w.links.push([lo, hi]);
+  renderVision(); renderFog(); renderWallList(); saveWalls();
+}
+function unlinkWallPoints(a, b) {
+  const w = mapWalls();
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  w.links = w.links.filter(l => !(l[0] === lo && l[1] === hi));
+  renderVision(); renderFog(); renderWallList(); saveWalls();
+}
+
+// ── light sources ───────────────────────────────────────────────────────────
+function addLight(cell) {
+  mapLights().push({
+    id: 'lt' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    q: cell.q, r: cell.r, radius: 4, intensity: 0.8, color: 'fire', custom: '#ffb347', label: ''
+  });
+  renderVision(); renderFog(); saveLights();
+}
+
+// Right-clicking a wall point: continue the wall from here, or delete it. This
+// also exists so the point has SOMETHING on right-click — without it the native
+// browser menu opened over the map.
+// Drag a floating menu by its title bar. The menu is position:fixed already, so
+// this only rewrites left/top, clamped so it can never be dragged fully off the
+// screen and become unreachable.
+//
+// Pointer capture is what makes this survive a fast drag: without it the pointer
+// outruns the element and the move events stop arriving.
+function makeMenuDraggable(menu, handle) {
+  if (!menu || !handle) return;
+  handle.classList.add('menu-draggable');
+  let drag = null;
+  handle.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;               // left-drag only
+    const r = menu.getBoundingClientRect();
+    drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+    handle.setPointerCapture(ev.pointerId);
+    handle.classList.add('menu-dragging');
+    ev.preventDefault();                       // no text selection while dragging
+    ev.stopPropagation();
+  });
+  handle.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    const r = menu.getBoundingClientRect();
+    // Keep a strip of the menu on screen in both axes, so it is always grabbable.
+    const maxX = window.innerWidth  - 40;
+    const maxY = window.innerHeight - 24;
+    menu.style.left = Math.max(0, Math.min(maxX, ev.clientX - drag.dx)) + 'px';
+    menu.style.top  = Math.max(0, Math.min(maxY, ev.clientY - drag.dy)) + 'px';
+  });
+  const end = ev => {
+    if (!drag) return;
+    drag = null;
+    handle.classList.remove('menu-dragging');
+    if (ev && ev.pointerId !== undefined && handle.hasPointerCapture(ev.pointerId)) {
+      handle.releasePointerCapture(ev.pointerId);
+    }
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
+function openPointMenu(pt, clientX, clientY) {
+  document.querySelectorAll('.light-menu').forEach(m => m.remove());
+  const m = document.createElement('div');
+  m.className = 'light-menu';
+  m.style.left = clientX + 'px';
+  m.style.top  = clientY + 'px';
+  const linked = mapWalls().links.filter(l => l[0] === pt.id || l[1] === pt.id).length;
+  m.innerHTML =
+    '<div class="light-menu-title lt-drag">Point ' + pt.id + '</div>' +
+    '<div class="pt-info">' + linked + ' link' + (linked === 1 ? '' : 's') + '</div>' +
+    '<button class="pt-endrun">Clear the chain</button>' +
+    '<button class="lt-remove">Delete point</button>';
+  document.body.appendChild(m);
+  m.addEventListener('contextmenu', ev => ev.preventDefault());
+  makeMenuDraggable(m, m.querySelector('.lt-drag'));
+
+  m.querySelector('.pt-endrun').addEventListener('click', () => {
+    lastPlacedPoint = null;
+    renderVision();
+    m.remove();
+  });
+  m.querySelector('.lt-remove').addEventListener('click', () => {
+    deleteWallPoint(pt.id);
+    m.remove();
+  });
+  setTimeout(() => {
+    const off = ev => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off, true); } };
+    document.addEventListener('pointerdown', off, true);
+  }, 0);
+}
+
+// Right-clicking a light opens its options: intensity, radius, colour.
+function openLightMenu(light, clientX, clientY) {
+  document.querySelectorAll('.light-menu').forEach(m => m.remove());
+  const m = document.createElement('div');
+  m.className = 'light-menu';
+  m.style.left = clientX + 'px';
+  m.style.top  = clientY + 'px';
+  m.innerHTML =
+    '<div class="light-menu-title lt-drag">Light source</div>' +
+    '<label>Radius (hex layers)</label>' +
+    '<input type="number" id="ltRadius" min="1" max="40" step="1" value="' + light.radius + '">' +
+    '<label>Intensity</label>' +
+    '<input type="range" id="ltIntensity" min="10" max="100" step="5" value="' + Math.round(light.intensity * 100) + '">' +
+    '<label>Colour</label>' +
+    '<div class="lt-colors">' +
+      '<div class="lt-chip' + (light.color === 'fire'   ? ' on' : '') + '" data-color="fire">Fire</div>' +
+      '<div class="lt-chip' + (light.color === 'white'  ? ' on' : '') + '" data-color="white">White</div>' +
+      '<div class="lt-chip' + (light.color === 'custom' ? ' on' : '') + '" data-color="custom">Custom</div>' +
+    '</div>' +
+    // Same picker as the effects panel: quick palette first, then HSB sliders.
+    // The native <input type="color"> that used to live here opened the OS colour
+    // dialog, which looks nothing like the rest of the tool.
+    '<div class="lt-picker' + (light.color === 'custom' ? '' : ' lt-picker-off') + '" id="ltPicker">' +
+      '<div class="fx-palette" id="ltPalette"></div>' +
+      '<label for="ltHue">Hue</label>' +
+      '<input type="range" id="ltHue" class="fx-slider fx-hue" min="0" max="360" step="1">' +
+      '<label for="ltSat">Saturation</label>' +
+      '<input type="range" id="ltSat" class="fx-slider" min="0" max="100" step="1">' +
+      '<label for="ltBri">Brightness</label>' +
+      '<input type="range" id="ltBri" class="fx-slider" min="0" max="100" step="1">' +
+    '</div>' +
+    '<button class="lt-remove">Remove light</button>';
+  document.body.appendChild(m);
+  // Right-clicking inside our own menu should not raise the OS menu on top of it.
+  m.addEventListener('contextmenu', ev => ev.preventDefault());
+  // The menu opens where you right-clicked, which is often right on top of the
+  // light you are trying to see. Dragging the title bar moves it out of the way.
+  makeMenuDraggable(m, m.querySelector('.lt-drag'));
+
+  const commit = () => { renderVision(); renderFog(); saveLights(); };
+  // While a slider is being DRAGGED, redraw but do not save: saveLights() POSTs
+  // the whole light list and broadcasts it, and doing that on every step made the
+  // slider stutter so badly it felt like a button rather than a live control. The
+  // save happens once, on release.
+  const preview = () => { renderVision(); renderFog(); };
+  const liveSlider = (el, apply) => {
+    el.addEventListener('input',  e => { apply(e.target.value); preview(); });
+    el.addEventListener('change', () => saveLights());   // fires once, on release
+  };
+
+  liveSlider(m.querySelector('#ltRadius'), v => {
+    light.radius = Math.max(1, Math.min(40, parseInt(v, 10) || 4));
+  });
+  liveSlider(m.querySelector('#ltIntensity'), v => {
+    light.intensity = Math.max(0.1, Math.min(1, (parseInt(v, 10) || 80) / 100));
+  });
+  // The picker only applies to the Custom chip, so it is dimmed when Fire or White
+  // is selected rather than removed — the sliders keep their place in the layout.
+  const picker = m.querySelector('#ltPicker');
+  const showPicker = () => {
+    if (picker) picker.classList.toggle('lt-picker-off', light.color !== 'custom');
+  };
+  m.querySelectorAll('.lt-chip').forEach(c => c.addEventListener('click', () => {
+    light.color = c.dataset.color;
+    m.querySelectorAll('.lt-chip').forEach(x => x.classList.toggle('on', x === c));
+    showPicker();
+    commit();
+  }));
+
+  // Wire the palette + sliders against THIS light. Selecting any colour also
+  // switches the chip to Custom, so a colour choice never silently does nothing.
+  const H = m.querySelector('#ltHue'), S = m.querySelector('#ltSat'), B = m.querySelector('#ltBri');
+  const paintTracks = () => {
+    const h = +H.value, s = +S.value, b = +B.value;
+    S.style.background = 'linear-gradient(90deg,' + hsbToHex(h, 0, b) + ',' + hsbToHex(h, 100, b) + ')';
+    B.style.background = 'linear-gradient(90deg,#000,' + hsbToHex(h, s, 100) + ')';
+  };
+  const applyColor = (hex, syncSliders) => {
+    light.custom = hex;
+    light.color  = 'custom';
+    m.querySelectorAll('.lt-chip').forEach(x => x.classList.toggle('on', x.dataset.color === 'custom'));
+    if (syncSliders) {
+      const c = hexToHsb(hex);
+      H.value = c.h; S.value = c.s; B.value = c.b;
+    }
+    paintTracks();
+    showPicker();
+    commit();
+  };
+  // Seed the sliders from whatever this light is currently set to.
+  const seed = hexToHsb(light.custom || '#ffb347');
+  H.value = seed.h; S.value = seed.s; B.value = seed.b;
+  paintTracks();
+
+  const pal = m.querySelector('#ltPalette');
+  FX_PALETTE.forEach(col => {
+    const sw = document.createElement('button');
+    sw.type = 'button';
+    sw.className = 'fx-pal';
+    sw.style.background = col;
+    sw.title = col;
+    sw.addEventListener('click', () => applyColor(col, true));
+    pal.appendChild(sw);
+  });
+  [H, S, B].forEach(el => el.addEventListener('input', () => {
+    applyColor(hsbToHex(+H.value, +S.value, +B.value), false);
+  }));
+  m.querySelector('.lt-remove').addEventListener('click', () => {
+    LOC_MAP['__lights__'] = mapLights().filter(l => l.id !== light.id);
+    m.remove(); commit();
+  });
+  // Close on any outside click.
+  setTimeout(() => {
+    const off = ev => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off, true); } };
+    document.addEventListener('pointerdown', off, true);
+  }, 0);
+}
+
+// ── wiring ──────────────────────────────────────────────────────────────────
+function setWallMode(on) {
+  wallMode = (on === undefined) ? !wallMode : !!on;
+  // Toggling the mode always begins a new wall run, so a fresh wall never joins
+  // back to whatever was placed last time.
+  lastPlacedPoint = null;
+  if (wallMode) lightPlaceMode = false;
+  // These rows live in the Block vision / Light dropdowns and are .sh-item, so the
+  // filled gold dot comes from the shared '.sh-item.on .sh-dot' rule — 'vision-on'
+  // alone is styled only for .house-map-btn and left the dot hollow. Set both:
+  // 'on' drives the dot, 'vision-on' keeps the armed tint if it is ever a button.
+  const b = document.getElementById('wallModeBtn');
+  if (b) { b.classList.toggle('vision-on', wallMode); b.classList.toggle('on', wallMode); }
+  const lb = document.getElementById('lightAddBtn');
+  if (lb) { lb.classList.toggle('vision-on', lightPlaceMode); lb.classList.toggle('on', lightPlaceMode); }
+  refreshVisionToolButtons();
+  renderVision();
+}
+
+// The dropdowns are closed most of the time, so an armed tool has to show on the
+// BUTTON as well — otherwise clicks keep landing on the map with no visible clue
+// why. Mirrors what the Show/hide button does while a token view is active.
+// Open / close / toggle the numbered points list. Reached from two places now —
+// the Show / hide > Vision points row and the Block vision > Points list row — so
+// it lives in one function and both stay in step.
+// The placement tools live in the Add dropdown, and the next thing you do after
+// arming one is click the MAP — so the menu has to get out of the way.
+function closeAddMenu() {
+  const dd = document.getElementById('newMenuDropdown');
+  if (dd) dd.style.display = 'none';
+}
+
+function setWallPanelOpen(open) {
+  const p = document.getElementById('wallPanel');
+  if (!p) return;
+  const want = (open === undefined) ? !p.classList.contains('open') : !!open;
+  p.classList.toggle('open', want);
+  const item = document.getElementById('wallListItem');
+  if (item) item.classList.toggle('on', want);
+  if (want) renderWallList();
+}
+
+function refreshVisionToolButtons() {
+  // Both placement tools now live under Add, so that is the button that has to
+  // show an armed tool. Block vision / Light keep no armed state of their own —
+  // what is left in them (Points list, Day/Night) is not a placement mode.
+  const add = document.getElementById('newMenuBtn');
+  if (add) add.classList.toggle('vision-on', !!(wallMode || lightPlaceMode));
+}
+function setLightPlaceMode(on) {
+  lightPlaceMode = (on === undefined) ? !lightPlaceMode : !!on;
+  if (lightPlaceMode) wallMode = false;
+  const b = document.getElementById('lightAddBtn');
+  if (b) { b.classList.toggle('vision-on', lightPlaceMode); b.classList.toggle('on', lightPlaceMode); }
+  const wb = document.getElementById('wallModeBtn');
+  if (wb) { wb.classList.toggle('vision-on', wallMode); wb.classList.toggle('on', wallMode); }
+  refreshVisionToolButtons();
+  renderVision();
+}
+
+// Show / clear the fog for one token.
+function setVisionFor(poolId) {
+  visionFor = poolId || null;
+  // Token view is reached from a token's own right-click menu now, not from the
+  // show/hide dropdown, so there is no row here to relabel.
+  // The button itself flags that a view is active, since the dropdown is closed
+  // most of the time and fog covering the map should never look like a bug.
+  const btn = document.getElementById('mapLabelsBtn');
+  if (btn) btn.classList.toggle('vision-showing', !!visionFor);
+  refreshShowHideMenu();
+  renderFog();
+  // Concealment is computed per viewer, so switching (or clearing) the view has
+  // to rebuild the tokens as well — otherwise the fog changes but the tokens keep
+  // the previous viewer's visible/hidden state.
+  renderTokens();
+}
+
+// Click a token to choose whose view 'Show view' will draw. Kept separate from
+// dragging: a click that moved the token is a move, not a selection.
+function selectTokenForVision(poolId) {
+  selectedTokenId = poolId || null;
+  document.querySelectorAll('.map-token').forEach(el =>
+    el.classList.toggle('token-vision-sel', el.dataset.poolId === selectedTokenId));
+  // While a view is being shown, switch it to the newly selected token — but never
+  // CANCEL it here. Only the Show view button turns the fog off; a stray click on
+  // the map (or the click that ends a drag) must not drop the whole view.
+  if (visionFor && selectedTokenId) setVisionFor(selectedTokenId);
+}
+
+function mountVisionHandlers() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame || frame._visWired) return;
+  frame._visWired = true;
+
+  // Placing points / lights. Capture phase so it wins over map dragging, but only
+  // while a placement mode is armed — otherwise the map behaves exactly as before.
+  // Vision points are showing but we are NOT placing: left-clicking a point picks
+  // the wall up from there — it becomes the active end, and pressing Vision points
+  // continues the wall from it. This is the "carry on from this corner" gesture,
+  // and it only exists while the points are actually visible to click.
+  frame.addEventListener('pointerdown', ev => {
+    if (!IS_DM || ev.button !== 0) return;
+    if (wallMode || lightPlaceMode) return;      // placing has its own handler
+    if (!wallsVisible && !mapEditMode) return;   // points are not on screen
+    if (mapEditMode) return;                     // in Edit positions a click drags
+    const hit = ev.target.closest && ev.target.closest('.vis-point');
+    if (!hit) return;
+    const id = parseInt(hit.dataset.point, 10);
+    if (!mapWalls().points.some(p => p.id === id)) return;
+    ev.preventDefault(); ev.stopPropagation();
+    // Clicking the active point again releases it, so the next wall starts fresh.
+    const next = (lastPlacedPoint === id) ? null : id;
+    // setWallMode() clears the anchor by design (toggling always starts a new
+    // run), so arm it FIRST and set the anchor after, or the chain is lost.
+    setWallMode(next !== null);
+    lastPlacedPoint = next;
+    renderVision();
+  }, true);
+
+  frame.addEventListener('pointerdown', ev => {
+    if (!IS_DM) return;
+    // LEFT BUTTON ONLY. pointerdown fires for right-click too, and it runs before
+    // contextmenu — so without this a right-click dropped a point first and only
+    // then disarmed, which is the opposite of what right-click is meant to do.
+    if (ev.button !== 0) return;
+    if (!wallMode && !lightPlaceMode) return;
+    let cell = effectPointFromEvent(ev);
+    if (!cell) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (wallMode) {
+      // Free placement: the point lands exactly where you clicked, as a percent of
+      // the map image, so walls can follow the art instead of the grid. Clicking
+      // near an existing point reuses it, which is how loops close and walls join.
+      const near = nearestWallPoint(ev);
+      const at   = eventToImagePx(ev);
+      if (!at) return;
+      addWallPoint(pxToPointPct(at.x, at.y), near);
+    } else addLight(cell);
+  }, true);
+
+  // ── moving an existing point ──────────────────────────────────────────────
+  // Deliberately gated behind "Edit positions". Placing walls and moving them are
+  // different jobs, and mixing them meant a click meant to extend a wall could
+  // instead nudge a corner you had already set. In Edit positions a point can be
+  // dragged; everywhere else the geometry is fixed.
+  frame.addEventListener('pointerdown', ev => {
+    if (!IS_DM || !mapEditMode) return;
+    if (ev.button !== 0) return;                 // right-click opens the menu instead
+    if (wallMode || lightPlaceMode) return;      // placing wins, if somehow both
+    const hit = ev.target.closest && ev.target.closest('.vis-point');
+    if (hit) {
+      ev.preventDefault(); ev.stopPropagation();
+      wallDragId = parseInt(hit.dataset.point, 10);
+      return;
+    }
+    // Lights move in Edit positions too. Same gesture as a wall point, but they
+    // are stored in HEX COORDS (a light lights whole cells), so the drag snaps to
+    // cells rather than following the pointer continuously like a wall corner.
+    const litHit = ev.target.closest && ev.target.closest('.vis-light');
+    if (litHit) {
+      ev.preventDefault(); ev.stopPropagation();
+      lightDragId = litHit.dataset.light;
+    }
+  }, true);
+
+  window.addEventListener('pointermove', ev => {
+    if (wallDragId === null) return;
+    const at = eventToImagePx(ev);
+    if (!at) return;
+    const p = mapWalls().points.find(x => x.id === wallDragId);
+    if (!p) return;
+    const pct = pxToPointPct(at.x, at.y);
+    if (p.x === pct.x && p.y === pct.y) return;
+    // Moving a legacy hex point converts it to percent, which is what gets saved.
+    delete p.q; delete p.r;
+    p.x = pct.x; p.y = pct.y;
+    renderVision(); renderFog();               // walls move, so sight lines change
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (wallDragId === null) return;
+    wallDragId = null;
+    renderWallList(); saveWalls();             // persist once, at the end of the drag
+  });
+
+  // Dragging a light. Only redraws when the light actually changes cell, so a
+  // slow drag across one hex does not re-run the whole lighting pass per pixel.
+  window.addEventListener('pointermove', ev => {
+    if (lightDragId === null) return;
+    const cell = effectPointFromEvent(ev);
+    if (!cell) return;
+    const L = mapLights().find(l => l.id === lightDragId);
+    if (!L || (L.q === cell.q && L.r === cell.r)) return;
+    L.q = cell.q; L.r = cell.r;
+    renderVision(); renderFog();               // the lit area moves with it
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (lightDragId === null) return;
+    lightDragId = null;
+    saveLights();                              // persist once, at the end of the drag
+  });
+
+  // While placing, show which point a click would snap to. Cheap: only re-renders
+  // when the answer actually changes.
+  frame.addEventListener('pointermove', ev => {
+    if (!IS_DM || !wallMode) {
+      if (snapHoverId !== null) { snapHoverId = null; renderVision(); }
+      return;
+    }
+    const near = nearestWallPoint(ev);
+    const id = near ? near.id : null;
+    if (id !== snapHoverId) { snapHoverId = id; renderVision(); }
+  });
+
+  // Right-click inside the map: a light opens its options, a wall point opens
+  // its own menu, and while a placement mode is armed the native browser menu is
+  // suppressed entirely — otherwise right-clicking to finish a wall pops up the
+  // OS context menu over the map.
+  frame.addEventListener('contextmenu', ev => {
+    if (!IS_DM) return;
+
+    const lightEl = ev.target.closest && ev.target.closest('.vis-light');
+    if (lightEl) {
+      const light = mapLights().find(l => l.id === lightEl.dataset.light);
+      if (light) {
+        ev.preventDefault(); ev.stopPropagation();
+        setWallMode(false);          // right-click disarms, wherever it lands
+        setLightPlaceMode(false);
+        openLightMenu(light, ev.clientX, ev.clientY);
+        return;
+      }
+    }
+
+    const pointEl = ev.target.closest && ev.target.closest('.vis-point');
+    if (pointEl) {
+      const id = parseInt(pointEl.dataset.point, 10);
+      const pt = mapWalls().points.find(p => p.id === id);
+      if (pt) {
+        ev.preventDefault(); ev.stopPropagation();
+        // Right-click always disarms first: it is the "put the tool down" gesture,
+        // so it must never leave the map primed to drop a point on the next click.
+        setWallMode(false);
+        setLightPlaceMode(false);
+        openPointMenu(pt, ev.clientX, ev.clientY);
+        return;
+      }
+    }
+
+    // Nothing under the cursor, but we are placing — swallow the native menu so
+    // right-click can mean "stop placing" without the OS menu appearing.
+    if (wallMode || lightPlaceMode) {
+      ev.preventDefault(); ev.stopPropagation();
+      setWallMode(false);
+      setLightPlaceMode(false);
+    }
+  });
+}
+
+// Panel events (delegated, so re-rendering the list keeps them working).
+function mountWallPanel() {
+  const host = document.getElementById('wallPanel');
+  if (!host || host._wired) return;
+  host._wired = true;
+
+  host.addEventListener('click', ev => {
+    const go = ev.target.closest('.wall-go');
+    if (go) {
+      const from = parseInt(go.dataset.from, 10);
+      const inp = host.querySelector('.wall-target[data-from="' + from + '"]');
+      const to = parseInt(inp && inp.value, 10);
+      if (Number.isFinite(to)) { linkWallPoints(from, to); if (inp) inp.value = ''; }
+      return;
+    }
+    const del = ev.target.closest('.wall-del');
+    if (del) { deleteWallPoint(parseInt(del.dataset.del, 10)); return; }
+    const chip = ev.target.closest('.wall-link');
+    if (chip) { unlinkWallPoints(parseInt(chip.dataset.a, 10), parseInt(chip.dataset.b, 10)); return; }
+  });
+  // Enter in the "to #" box connects, so the DM never has to reach for the mouse.
+  host.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter') return;
+    const inp = ev.target.closest('.wall-target');
+    if (!inp) return;
+    ev.preventDefault();
+    const from = parseInt(inp.dataset.from, 10), to = parseInt(inp.value, 10);
+    if (Number.isFinite(to)) { linkWallPoints(from, to); inp.value = ''; }
+  });
+
+  // Right-click inside the panel does nothing useful, and the OS menu covering
+  // the list is worse than nothing. Text inputs keep theirs, for paste.
+  host.addEventListener('contextmenu', ev => {
+    if (ev.target.closest('input, textarea')) return;
+    ev.preventDefault();
+  });
+
+  const search = document.getElementById('wallSearch');
+  if (search) search.addEventListener('input', () => renderWallList());
+
+  // The header both collapses the panel and drags it: a click toggles, a drag
+  // moves. Distinguished by whether the pointer actually travelled, so a normal
+  // click still collapses and a drag never collapses by accident.
+  const head = document.getElementById('wallPanelHead');
+  if (head) {
+    let drag = null;
+    head.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0) return;
+      const r = host.getBoundingClientRect();
+      drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, moved: false };
+      head.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    head.addEventListener('pointermove', ev => {
+      if (!drag) return;
+      if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 0) drag.moved = true;
+      // Positioned against the viewport while dragging, so it can be put anywhere
+      // rather than being trapped inside the map column.
+      host.style.position = 'fixed';
+      host.style.right = 'auto';
+      host.style.left = Math.max(0, ev.clientX - drag.dx) + 'px';
+      host.style.top  = Math.max(0, ev.clientY - drag.dy) + 'px';
+    });
+    head.addEventListener('pointerup', () => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      if (!moved) host.classList.toggle('collapsed');   // a click, not a drag
+    });
+  }
+}
+
 // ── render all token instances into #mapFrame (called from buildMap, after the frame is
 // cleared, so tokens sit above the hex grid and markers). Each token = a positioned el with
 // the sheet portrait sized to sizeHexes cells, plus a name label and (for controllers) a
 // resize handle. Position is set via transform:translate so live moves glide on the GPU.
 function renderTokens() {
+  // Fog is computed from token positions, so any token render invalidates it.
+  if (typeof visionFor !== 'undefined' && visionFor) setTimeout(() => renderFog(), 0);
   const frame = document.getElementById('mapFrame');
   if (!frame) return;
   frame.querySelectorAll('.map-token').forEach(t => t.remove());
   const rect = frame.getBoundingClientRect();
+  // Work out the viewer ONCE: the line-of-sight test runs per token, and
+  // recomputing the wall segments inside the loop would be needlessly quadratic.
+  const viewer  = activeViewerInstance();
+  const visSegs = viewer ? wallSegments() : null;
+  // Resolved once per render: the viewer's senses and this map's lights decide
+  // whether a token in line of sight is actually perceivable at night.
+  const viewerSenses = viewer ? tokenSenses(viewer, poolToken(viewer.poolId)) : null;
+  const viewerLights = viewer ? allLights() : null;
+
   mapTokens().forEach(inst => {
     const pt = poolToken(inst.poolId);
     if (!pt) return;   // orphaned instance (pool token deleted) — skip
+    // A hidden token is simply not built for players: not dimmed, not transparent,
+    // absent from the DOM entirely, so it cannot be found by inspecting the page.
+    if (inst.hidden && !IS_DM) return;
+
+    // Two SEPARATE mechanisms, easily confused:
+    //
+    //   inst.hidden — the DM has hidden this token from the table. It is a fixed
+    //     property of the token, the same for every player, and the DM sets it by
+    //     hand. Players never see it; the DM always does, marked "(hidden)".
+    //
+    //   in shadow  — this token is out of THIS VIEWER'S sight right now. It is
+    //     relative and changes as either token moves, so it is recomputed on
+    //     every render. Different viewers see different sets of tokens.
+    //
+    // A player genuinely loses sight of a token in shadow. The DM never does:
+    // the DM is running the fight and needs the whole board, so a shadowed token
+    // stays on screen and is only LABELLED "(in shadow)".
+    // Per-hex visibility. A large creature can straddle the edge of the light or
+    // a doorway, so "visible" is not one answer for the whole token: work out
+    // which of its cells the viewer can perceive, and clip the token to exactly
+    // those. A Huge creature half in cover then shows only the half you can see.
+    let visibleCells = null, inShadow = false;
+    if (viewer) {
+      visibleCells = tokenVisibleCells(viewer, inst, visSegs, viewerSenses, viewerLights);
+      inShadow = visibleCells.length === 0;
+    }
+    // Nothing of it is perceivable: a player does not get the token at all.
+    if (inShadow && !IS_DM) return;
+
     const el = document.createElement('div');
     el.className = 'map-token';
+    if (inst.hidden) el.classList.add('token-hidden');
+    if (inShadow) el.classList.add('token-in-shadow');
     el.dataset.poolId = inst.poolId;
     const controllable = canControlToken(pt);
     if (controllable) el.classList.add('token-movable');
@@ -3253,12 +5322,93 @@ function renderTokens() {
     el.innerHTML =
       `<div class="map-token-hex">${inner}</div>` +
       (controllable ? '<div class="map-token-resize" title="Drag to resize (snaps to hex)"></div>' : '') +
-      `<div class="map-token-name">${escHtml(pt.name || '')}</div>`;
+      // Markers are additive: a token can be BOTH hidden by the DM and currently
+      // in shadow, and those mean different things, so both are shown.
+      `<div class="map-token-name">${escHtml(pt.name || '')}` +
+        (inst.hidden  ? '<span class="tok-mark-hidden"> (hidden)</span>'   : '') +
+        (inShadow     ? '<span class="tok-mark-shadow"> (in shadow)</span>' : '') +
+      `</div>`;
     el._inst = inst; el._pt = pt;
     sizeTokenEl(el, inst.sizeHexes, inst.r);   // single source of truth for token size
+
+    // Partly hidden: clip the token to the cells that ARE visible, so only the
+    // part standing in light or out of cover is drawn. Done with a clip-path in
+    // the element's own coordinate space, which is centred on the token, so the
+    // cell polygons are expressed relative to that centre.
+    if (visibleCells && visibleCells.length && visibleCells.length < tokenFootprint(inst).length) {
+      applyTokenClip(el, inst, visibleCells);
+      el.classList.add('token-partial');
+    } else {
+      clearTokenClip(el);
+    }
     if (controllable) wireTokenInteract(el, inst, pt);
     frame.appendChild(el);
   });
+}
+
+// Clip a token element to the given cells. The element is positioned by its
+// CENTRE (left/top are percentages of the frame with a translate), so each cell
+// hexagon is converted to an offset from the token's own centre and emitted as a
+// polygon in px. Multiple cells become multiple polygons via a clip-path path().
+function applyTokenClip(el, inst, cells) {
+  // Clip the HEXAGON element to the cells that are actually visible.
+  //
+  // The geometry has to match how sizeTokenEl() laid the element out, and that
+  // differs by size:
+  //   size 1  — the element IS one hexagon, centred on the anchor cell.
+  //   size 2+ — the element is a bounding box around the whole footprint, and it
+  //             is positioned by style.left/top so the ANCHOR cell sits under the
+  //             token's point. Its origin is therefore not the token centre.
+  // Getting this wrong is what made the mask spill past the token.
+  const hex = el.querySelector('.map-token-hex');
+  if (!hex) return;
+
+  const g = hexGeom();
+  const step = Math.max(1, parseInt(inst.sizeHexes, 10) || 1);
+
+  // Where is the anchor cell's centre inside the element's own box?
+  let originX, originY;
+  if (step === 1) {
+    originX = Math.max(12, hexCellPx()) / 2;
+    originY = (Math.max(12, hexCellPx()) * 2 / Math.sqrt(3)) / 2;
+  } else {
+    // sizeTokenEl set left/top to -anchor, so the anchor's offset in the box is
+    // exactly the negation of those. Reading them back keeps the two in step
+    // without recomputing the bounding box here.
+    originX = -(parseFloat(hex.style.left) || 0);
+    originY = -(parseFloat(hex.style.top) || 0);
+  }
+
+  const centre = hexToPixel(inst.q, inst.r);
+  const rad = g.h / 2;
+  const polys = cells.map(c => {
+    const cc = hexToPixel(c.q, c.r);
+    const dx = cc.x - centre.x + originX;
+    const dy = cc.y - centre.y + originY;
+    let d = '';
+    for (let i = 0; i < 6; i++) {
+      const ang = Math.PI / 180 * (60 * i - 90);
+      d += (i ? 'L' : 'M') +
+           (dx + rad * Math.cos(ang)).toFixed(1) + ' ' +
+           (dy + rad * Math.sin(ang)).toFixed(1);
+    }
+    return d + 'Z';
+  }).join(' ');
+
+  const clip = 'path("' + polys + '")';
+  // A multi-hex token already carries an SVG mask for its footprint; the clip is
+  // applied on top of it, so the result is the intersection — visible cells only.
+  hex.style.clipPath = clip;
+  hex.style.webkitClipPath = clip;
+}
+
+function clearTokenClip(el) {
+  const hex = el.querySelector('.map-token-hex');
+  if (!hex) return;
+  // Clearing the inline value restores whatever sizeTokenEl/CSS set: the plain
+  // hexagon for size 1, and the footprint mask for larger tokens.
+  hex.style.clipPath = '';
+  hex.style.webkitClipPath = '';
 }
 
 // Size a token to `hexes` grid cells. The visible token is the INNER .map-token-hex:
@@ -3396,6 +5546,24 @@ function openTokenMenu(x, y, inst, pt) {
   menu.className = 'token-menu';
   menu.innerHTML = `<div class="token-menu-name">${escHtml(pt.name || 'Token')}</div>`;
 
+  // Open this token's sheet. One entry covers all three kinds — character, NPC and
+  // monster are the same sheet record, and the NPC tool picks the right layout
+  // from the sheet's own type. Passing npcId (not the display name) means a token
+  // renamed on the map still opens the right sheet.
+  const sheetBtn = document.createElement('button');
+  sheetBtn.type = 'button';
+  sheetBtn.className = 'token-menu-item';
+  sheetBtn.textContent = 'Sheet';
+  sheetBtn.disabled = !npcId;
+  sheetBtn.title = npcId ? 'Open this creature’s sheet in a new tab'
+                         : 'This token has no sheet behind it';
+  sheetBtn.addEventListener('click', () => {
+    if (!npcId) return;
+    window.open(npcToolUrl({ npc: npcId, town: TOWN_SLUG_API }), '_blank');
+    closeTokenMenu();
+  });
+  menu.appendChild(sheetBtn);
+
   const initBtn = document.createElement('button');
   initBtn.type = 'button';
   initBtn.className = 'token-menu-item';
@@ -3407,8 +5575,49 @@ function openTokenMenu(x, y, inst, pt) {
   });
   menu.appendChild(initBtn);
 
-  // Groups only: peel a number of monsters off into a SECOND pack, with its own token.
-  const grpEntry = (CP && typeof CP.getState === 'function')
+  // Hide from players. DM only: a hidden token stays fully visible to the DM
+  // (dimmed, with "(hidden)" on its label) and is not rendered for players at all.
+  if (IS_DM) {
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'token-menu-item';
+    const isHidden = !!(inst && inst.hidden);
+    hideBtn.textContent = isHidden ? 'Show to players' : 'Hide from players';
+    hideBtn.addEventListener('click', () => {
+      if (inst) {
+        inst.hidden = !inst.hidden;
+        renderTokens();
+        sendTokenMove(inst);
+      }
+      closeTokenMenu();
+    });
+    menu.appendChild(hideBtn);
+
+    // See through this token's eyes. Reaching the same thing via the Light menu
+    // meant selecting the token first and then finding the row; from the token's
+    // own menu it is one click, and it names the creature so there is no doubt
+    // whose view you are about to get.
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'token-menu-item';
+    const isViewing = (visionFor === inst.poolId);
+    viewBtn.textContent = isViewing
+      ? 'Stop viewing'
+      : ('View as ' + (pt.name || 'this token'));
+    if (isViewing) viewBtn.classList.add('token-menu-on');
+    viewBtn.addEventListener('click', () => {
+      // Keep the selection in step, so the Light menu's row and the blue outline
+      // agree with what is actually on screen.
+      selectTokenForVision(isViewing ? null : inst.poolId);
+      setVisionFor(isViewing ? null : inst.poolId);
+      closeTokenMenu();
+    });
+    menu.appendChild(viewBtn);
+  }
+
+  // Groups only: peel a number of monsters off into a SECOND pack, with its own
+  // token. DM-only — splitting a pack is map construction, not a player action.
+  const grpEntry = (IS_DM && CP && typeof CP.getState === 'function')
     ? (CP.getState().combatants || []).find(c => c.npcId === npcId && c.isGroup)
     : null;
   if (grpEntry) {
@@ -3422,12 +5631,17 @@ function openTokenMenu(x, y, inst, pt) {
     menu.appendChild(spBtn);
   }
 
-  const rmBtn = document.createElement('button');
-  rmBtn.type = 'button';
-  rmBtn.className = 'token-menu-item token-menu-danger';
-  rmBtn.textContent = 'Remove';
-  rmBtn.addEventListener('click', () => { removeTokenFromMap(inst.poolId); closeTokenMenu(); });
-  menu.appendChild(rmBtn);
+  // Taking a token off the map is the DM's call — a player right-clicking their
+  // own token must not be able to delete it. DM-gated, and applies to every
+  // token, not just grouped ones.
+  if (IS_DM) {
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'token-menu-item token-menu-danger';
+    rmBtn.textContent = 'Remove';
+    rmBtn.addEventListener('click', () => { removeTokenFromMap(inst.poolId); closeTokenMenu(); });
+    menu.appendChild(rmBtn);
+  }
 
   document.body.appendChild(menu);
   // Keep the menu on screen when the token is near the right/bottom edge.
@@ -3468,17 +5682,120 @@ function promptSplitGroup(grpEntry, inst) {
 
 // ── drag (local 60fps) + drop (snap + one network message), and corner resize.
 let _tokenDrag = null;   // { el, inst, startX, startY, moved }
+// Recompute the fog mid-drag, but only when it will actually look different and
+// only as fast as it can be drawn.
+//
+// Two gates, doing different jobs:
+//   * CELL GATE — the fog is computed per hex, so nothing changes until the token
+//     crosses into a new cell. This alone removes most of the work: a slow drag
+//     across one cell fires ~40 pointermove events and needs exactly one redraw.
+//   * TIME GATE — a fast drag can still cross several cells in a few frames. This
+//     caps how often we redraw and, crucially, always runs a FINAL redraw on a
+//     trailing timer, so the fog matches the last cell entered rather than
+//     freezing on whichever one happened to win the race.
+//
+// FOG_MIN_MS is 120ms (~8 redraws/sec). Measured cost on this machine: the
+// visibility maths is under 1ms even on an 80x60 map, but building the SVG path
+// runs 5ms on a small map and 30ms on a very large one, before the browser parses
+// and paints it. 120ms leaves generous headroom on the worst case while still
+// updating twice per cell at a normal drag speed, which reads as live.
+const FOG_MIN_MS = 120;
+
+// Re-evaluate which tokens the viewer can see, without rebuilding the DOM.
+//
+// renderTokens() cannot be used mid-drag: it destroys and recreates every token
+// element, including the one under the pointer, which would kill the drag. This
+// walks the existing elements instead and only updates what visibility changed —
+// so concealment tracks the viewer live, exactly as the fog does.
+function refreshTokenVisibilityLive() {
+  const frame = document.getElementById('mapFrame');
+  if (!frame) return;
+  const viewer = activeViewerInstance();
+  if (!viewer) return;
+
+  const segs   = wallSegments();
+  const senses = tokenSenses(viewer, poolToken(viewer.poolId));
+  const lights = allLights();
+
+  frame.querySelectorAll('.map-token').forEach(el => {
+    const inst = el._inst;
+    if (!inst) return;
+    const cells = tokenVisibleCells(viewer, inst, segs, senses, lights);
+    const total = tokenFootprint(inst).length;
+
+    // Fully out of sight: hide rather than remove, so a drag in progress is not
+    // interrupted and the element is still there when it comes back into view.
+    if (!cells.length && !IS_DM) { el.style.visibility = 'hidden'; return; }
+    el.style.visibility = '';
+
+    if (cells.length && cells.length < total) {
+      applyTokenClip(el, inst, cells);
+      el.classList.add('token-partial');
+    } else {
+      clearTokenClip(el);
+      el.classList.remove('token-partial');
+    }
+    el.classList.toggle('token-in-shadow', !cells.length);
+  });
+}
+
+function liveFogDuringDrag(ev) {
+  const d = _tokenDrag;
+  if (!d) return;
+  const cell = effectPointFromEvent(ev);
+  if (!cell) return;
+  // Cell gate: no visible change until the token enters a different hex.
+  if (cell.q === d.inst.q && cell.r === d.inst.r) return;
+  d.inst.q = cell.q; d.inst.r = cell.r;
+
+  const now = Date.now();
+  const since = now - (d.lastFog || 0);
+  if (since >= FOG_MIN_MS) {
+    d.lastFog = now;
+    if (d.fogTimer) { clearTimeout(d.fogTimer); d.fogTimer = null; }
+    renderFog();
+    refreshTokenVisibilityLive();   // concealment follows the viewer too
+    return;
+  }
+  // Too soon — schedule the redraw for when the window opens. Replacing any
+  // pending timer means we always end on the CURRENT cell, never a stale one.
+  if (d.fogTimer) clearTimeout(d.fogTimer);
+  d.fogTimer = setTimeout(() => {
+    if (!_tokenDrag) return;
+    _tokenDrag.fogTimer = null;
+    _tokenDrag.lastFog = Date.now();
+    renderFog();
+    refreshTokenVisibilityLive();
+  }, FOG_MIN_MS - since);
+}
+
 function wireTokenInteract(el, inst, pt) {
   const handle = el.querySelector('.map-token-resize');
 
-  // DM: right-click removes this token instance from the current map (pool token kept).
+  // DM only: left-click selects the token, which is what drives the vision panel
+  // and the blue outline. Players do not select tokens — they just move their own.
   if (IS_DM) {
-    el.addEventListener('contextmenu', ev => {
-      ev.preventDefault();
+    el.addEventListener('click', ev => {
+      if (!IS_DM) return;
+      if (typeof wallMode !== 'undefined' && (wallMode || lightPlaceMode)) return;
+      if (el.classList.contains('token-dragging')) return;
       ev.stopPropagation();
-      openTokenMenu(ev.clientX, ev.clientY, inst, pt);
+      // Re-clicking the selected token normally deselects it, but not while its
+      // view is on screen — that would leave the fog with no viewer.
+      const same = el.dataset.poolId === selectedTokenId;
+      selectTokenForVision((same && !visionFor) ? null : el.dataset.poolId);
     });
   }
+
+  // Right-click opens the token menu for the DM AND for a player on a token they
+  // control (wireTokenInteract only runs for controllable tokens, so reaching
+  // here already means it is theirs). The menu itself decides which entries a
+  // player may see — see openTokenMenu.
+  el.addEventListener('contextmenu', ev => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openTokenMenu(ev.clientX, ev.clientY, inst, pt);
+  });
 
   // Move: pointer-drag the token body. No network during the drag — only on drop.
   el.addEventListener('pointerdown', ev => {
@@ -3487,7 +5804,20 @@ function wireTokenInteract(el, inst, pt) {
     ev.preventDefault(); ev.stopPropagation();
     const frame = document.getElementById('mapFrame');
     const rect = frame.getBoundingClientRect();
-    _tokenDrag = { el, inst, rect, moved: false };
+
+    // Leave a translucent copy on the starting cell, so it stays obvious where
+    // the token came from — useful for counting movement, and for putting it back
+    // if the drag was a mistake.
+    const ghost = el.cloneNode(true);
+    ghost.classList.add('token-origin-ghost');
+    ghost.classList.remove('token-dragging', 'token-vision-sel');
+    ghost.removeAttribute('data-pool-id');       // never matched by token lookups
+    const gr = ghost.querySelector('.map-token-resize');
+    if (gr) gr.remove();                         // a ghost is not interactive
+    frame.appendChild(ghost);
+
+    _tokenDrag = { el, inst, rect, moved: false, ghost,
+                   fromQ: inst.q, fromR: inst.r, lastFog: 0, fogTimer: null };
     el.classList.add('token-dragging');
     el.style.transition = 'none';   // follow the cursor instantly while dragging
     el.setPointerCapture(ev.pointerId);
@@ -3499,14 +5829,60 @@ function wireTokenInteract(el, inst, pt) {
     el.style.left = Math.max(0, Math.min(100, (px / rect.width) * 100)) + '%';
     el.style.top  = Math.max(0, Math.min(100, (py / rect.height) * 100)) + '%';
     _tokenDrag.moved = true;
+
+    // Live view while dragging the token the fog is drawn from. Only recompute
+    // when the token actually crosses into a NEW cell — a drag fires dozens of
+    // pointermove events per cell, and re-drawing for sub-cell jitter is wasted
+    // work that shows no change on screen.
+    // Live update while dragging. Two cases the old check missed:
+    //   * it keyed off visionFor, so a PLAYER dragging their own token (where
+    //     visionFor is empty) got no live update at all;
+    //   * it only fired when the VIEWER moved, but dragging any other token
+    //     changes whether the viewer can see IT, so concealment must refresh
+    //     for those too.
+    const _lv = activeViewerInstance();
+    if (_lv) {
+      if (_lv.poolId === inst.poolId) liveFogDuringDrag(ev);   // viewer moved: fog + tokens
+      else refreshTokenVisibilityLive();                       // someone else moved
+    }
   });
-  el.addEventListener('pointerup', ev => {
+  // A lost pointer (window blur, touch interrupted) never fires pointerup, which
+  // would strand the token on whatever cell the live fog last moved it to.
+  el.addEventListener('pointercancel', () => {
     if (!_tokenDrag || _tokenDrag.el !== el) return;
-    const { rect, moved } = _tokenDrag;
+    const d = _tokenDrag;
+    if (d.ghost && d.ghost.parentNode) d.ghost.remove();
+    if (d.fogTimer) clearTimeout(d.fogTimer);
+    inst.q = d.fromQ; inst.r = d.fromR;
     el.classList.remove('token-dragging');
     el.style.transition = '';
     _tokenDrag = null;
-    if (!moved) return;
+    renderTokens();
+    if (visionFor) renderFog();
+  });
+
+  el.addEventListener('pointerup', ev => {
+    if (!_tokenDrag || _tokenDrag.el !== el) return;
+    const { rect, moved } = _tokenDrag;
+    // Drop the origin ghost and any pending throttled redraw; the drop path below
+    // renders the final state itself.
+    if (_tokenDrag.ghost && _tokenDrag.ghost.parentNode) _tokenDrag.ghost.remove();
+    if (_tokenDrag.fogTimer) { clearTimeout(_tokenDrag.fogTimer); _tokenDrag.fogTimer = null; }
+    el.classList.remove('token-dragging');
+    el.style.transition = '';
+    const startQ = _tokenDrag.fromQ, startR = _tokenDrag.fromR;
+    _tokenDrag = null;
+    if (!moved) {
+      // A click, not a drag. liveFogDuringDrag may still have advanced inst.q/r
+      // while the pointer twitched, so put the instance back where it began and
+      // repaint — otherwise a stray click could teleport the token a cell over.
+      if (inst.q !== startQ || inst.r !== startR) {
+        inst.q = startQ; inst.r = startR;
+        renderTokens();
+        if (visionFor) renderFog();
+      }
+      return;
+    }
     // Snap the drop point to the nearest hex cell, update locally, and send ONE message.
     // pixelToHex expects IMAGE-box-relative px, so subtract the letterbox offset first.
     // The pointer delta is in SCREEN px; mapImageBox() and pixelToHex() work in the
@@ -3520,6 +5896,9 @@ function wireTokenInteract(el, inst, pt) {
     const pct = hexToPct(inst.q, inst.r);
     el.style.left = pct.x + '%'; el.style.top = pct.y + '%';   // settle onto the cell centre
     sendTokenMove(inst);
+    // The board just changed: whoever is being viewed may now see more or less.
+    // Rebuild so shadow markers match the new positions.
+    if (activeViewerInstance()) renderTokens();
   });
 
   // Resize: drag the corner handle; size snaps to whole hex multiples (1×,2×,3×…).
@@ -3556,6 +5935,8 @@ function wireTokenInteract(el, inst, pt) {
 // Persist + broadcast one token instance's position/size. DM saves the whole map (saveLocMap);
 // a player posts just their move to the dmOrOwner-gated endpoint.
 function sendTokenMove(inst) {
+  // The viewer may have just moved — recompute what it can see.
+  if (typeof visionFor !== 'undefined' && visionFor) renderFog();
   if (IS_DM) {
     saveLocMap();   // rides the town-state / extra-map save + broadcast
   } else {
@@ -3577,6 +5958,13 @@ function applyRemoteTokenMove(d) {
   let inst = tokens.find(t => t.poolId === d.poolId);
   if (!inst) { inst = { poolId: d.poolId, q: d.q, r: d.r, sizeHexes: d.sizeHexes || 1 }; tokens.push(inst); renderTokens(); return; }
   inst.q = d.q; inst.r = d.r; if (d.sizeHexes) inst.sizeHexes = d.sizeHexes;
+  if (d.hidden !== undefined) {
+    const was = !!inst.hidden;
+    inst.hidden = !!d.hidden;
+    // A player must not keep a token on screen after it is hidden, and the
+    // DM's dimming has to update — both need a full re-render, not a glide.
+    if (was !== inst.hidden) { renderTokens(); return; }
+  }
   const el = document.querySelector('.map-token[data-pool-id="' + CSS.escape(d.poolId) + '"]');
   if (!el) { renderTokens(); return; }
   // Animate to the new cell (transform-free % move on a transition — GPU-composited).
@@ -3584,6 +5972,16 @@ function applyRemoteTokenMove(d) {
   el.style.transition = 'left .35s ease, top .35s ease';   // size animates on .map-token-hex (CSS)
   el.style.left = pct.x + '%'; el.style.top = pct.y + '%';
   sizeTokenEl(el, inst.sizeHexes, inst.r);
+  // A remote move glides the element without re-rendering, so the fog would keep
+  // the old viewpoint. Recompute it for the token whose view is on screen.
+  if (visionFor) renderFog();
+
+  // Shadow state depends on position, and a glide moves the element without ever
+  // rebuilding the DOM. ANY move can change what the viewer sees — the mover
+  // stepping behind a wall, or the viewer moving so something else falls out of
+  // sight — so recompute unconditionally rather than trying to reason about which
+  // case this was. Cheap: the visibility maths is well under a millisecond.
+  if (activeViewerInstance()) renderTokens();
 }
 
 // ─── MAIN BUILD ──────────────────────────────────────────────────────────────
@@ -3597,12 +5995,18 @@ function build() {
   loadHexGridFromState();   // grid state (global) is in serverState by now; apply it
   loadTokenPool();          // the global token pool (used to render map-token instances)
 
+  // Area effects are available to PLAYERS as well: drawing the shape of your own
+  // spell is part of taking a turn. Shown before the DM-only block so it is not
+  // buried inside it.
+  { const _fw = document.getElementById('effectsWrap'); if (_fw) _fw.style.display = ''; }
+
   // DM mode UI elements
   if (IS_DM) {
     document.getElementById('dmHeaderGroup').style.display = '';
     document.getElementById('mapEditBtn').style.display    = '';
     document.getElementById('newMenuWrap').style.display   = '';
-    document.getElementById('hexGridWrap').style.display   = '';   // Hex Grid control (DM only)
+    document.getElementById('hexGridWrap').style.display   = '';
+    { const _vw = document.getElementById('visionWrap'); if (_vw) _vw.style.display = ''; }   // Hex Grid control (DM only)
 
     const visSelect = document.getElementById('visFilterSelect');
     visSelect.style.display = '';
@@ -3622,9 +6026,131 @@ function build() {
   setMapLabelsVisible(mapLabelsVisible);
 
   document.getElementById('npcToolBtn').addEventListener('click',   () => window.open(npcToolUrl({ town: TOWN_SLUG_API }), '_blank'));
-  document.getElementById('mapLabelsBtn').addEventListener('click', () => setMapLabelsVisible(!mapLabelsVisible));
+  // Show / hide is a small dropdown: each row toggles one layer and shows its
+  // state, rather than a button whose label you have to read to know what is on.
+  const _shBtn = document.getElementById('mapLabelsBtn');
+  const _shMenu = document.getElementById('showHideMenu');
+  if (_shBtn && _shMenu) {
+    _shBtn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      // Opening this menu closes any pinned Block vision / Light menu, so two
+      // panels are never stacked over each other.
+      document.querySelectorAll('#blockVisionMenu, #lightMenu').forEach(m => {
+        m.classList.remove('open'); m._pinned = false;
+      });
+      _shMenu.classList.toggle('open');
+      refreshShowHideMenu();
+    });
+    _shMenu.addEventListener('click', ev => {
+      const item = ev.target.closest('.sh-item');
+      if (!item) return;
+      ev.stopPropagation();
+      if (item.dataset.what === 'locations') setMapLabelsVisible(!mapLabelsVisible);
+      else if (item.dataset.what === 'points') {
+        // Showing the points also opens their numbered list — the two were always
+        // used together, which is why the separate "Show points" row is gone.
+        wallsVisible = !wallsVisible;
+        setWallPanelOpen(wallsVisible);
+        renderVision();
+      }
+      refreshShowHideMenu();
+    });
+    document.addEventListener('click', () => _shMenu.classList.remove('open'));
+  }
   document.getElementById('mapEditBtn').addEventListener('click',   () => toggleMapEditMode());
   document.getElementById('hexGridBtn').addEventListener('click',   () => toggleHexGrid());
+  // Effects panel: shape chips toggle the drawing mode, style chips pick the colour.
+  document.querySelectorAll('.fx-chip[data-kind]').forEach(c =>
+    c.addEventListener('click', () => setEffectsMode(c.dataset.kind)));
+  document.querySelectorAll('.fx-chip[data-style]').forEach(c =>
+    c.addEventListener('click', () => setEffectStyle(c.dataset.style)));
+  const _fxU = document.getElementById('fxUndoBtn');
+  if (_fxU) _fxU.addEventListener('click', () => undoEffect());
+  const _fxC = document.getElementById('fxClearBtn');
+  if (_fxC) _fxC.addEventListener('click', () => clearEffects());
+  const _fxW = document.getElementById('effectWidth');
+  if (_fxW) _fxW.addEventListener('input', () => renderEffects());
+  // Custom colour: palette swatches and the three HSB sliders.
+  buildFxPalette();
+  ['fxHue', 'fxSat', 'fxBri'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => readFxSliders());
+  });
+  setEffectColor(effectColor, true);   // paint the swatch and tracks on load
+  // Vision: point placement, the points panel, light placement, fog toggle.
+  const _wm = document.getElementById('wallModeBtn');
+  if (_wm) {
+    // First click arms placement. Clicking again while already placing does NOT
+    // leave the mode — it breaks the run, so the next point starts a separate
+    // wall. That is the common case mid-map; leaving the mode is the rare one,
+    // so it moves to right-click.
+    _wm.addEventListener('click', () => {
+      if (wallMode && lastPlacedPoint !== null) breakWallRun();
+      else setWallMode();
+      closeAddMenu();          // the next click belongs to the map, not the menu
+    });
+    _wm.addEventListener('contextmenu', ev => { ev.preventDefault(); setWallMode(false); });
+  }
+  // Block vision / Light: hover to peek, click to pin.
+  //
+  // Hover alone was unusable — the menu sits a few pixels below its button, so
+  // moving the pointer down to an option crosses a gap, pointerleave fires, and
+  // the menu vanishes before it can be clicked. Two fixes:
+  //   * closing is DELAYED by a second, so crossing the gap (or briefly slipping
+  //     off the edge) does not shut it, and re-entering cancels the close;
+  //   * clicking the button PINS it open until something else is clicked, which
+  //     is the reliable path when you want to change several settings.
+  const MENU_CLOSE_MS = 1000;
+  const pinnedMenus = [];
+  [['blockVisionWrap','blockVisionMenu','blockVisionBtn'],
+   ['lightWrap','lightMenu','lightBtn']].forEach(([wrapId, menuId, btnId]) => {
+    const wrap = document.getElementById(wrapId);
+    const menu = document.getElementById(menuId);
+    const btn  = document.getElementById(btnId);
+    if (!wrap || !menu) return;
+    let timer = null;
+    menu._pinned = false;
+    pinnedMenus.push(menu);
+
+    const open  = () => { if (timer) { clearTimeout(timer); timer = null; } menu.classList.add('open'); };
+    const close = () => { menu.classList.remove('open'); menu._pinned = false; };
+
+    wrap.addEventListener('pointerenter', open);
+    wrap.addEventListener('pointerleave', () => {
+      if (menu._pinned) return;              // pinned menus ignore the pointer
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(close, MENU_CLOSE_MS);
+    });
+
+    if (btn) btn.addEventListener('click', ev => {
+      ev.stopPropagation();                  // not an "outside click"
+      // Close any other pinned menu first, so only one is ever open.
+      pinnedMenus.forEach(m => { if (m !== menu) { m.classList.remove('open'); m._pinned = false; } });
+      menu._pinned = !menu._pinned;
+      if (menu._pinned) open(); else close();
+    });
+
+    // Clicking an option keeps the menu open when pinned, so several settings can
+    // be changed in one go; an unpinned menu closes as soon as you pick something.
+    menu.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!menu._pinned) close();
+    });
+  });
+  // Any click elsewhere dismisses a pinned menu.
+  document.addEventListener('click', () => {
+    pinnedMenus.forEach(m => { m.classList.remove('open'); m._pinned = false; });
+  });
+  const _dn = document.getElementById('dayNightBtn');
+  if (_dn) _dn.addEventListener('click', () => setNight(!isNight()));
+  refreshDayNightUI();   // the markup default is a placeholder; show the real state
+
+  const _wl = document.getElementById('wallListItem');
+  if (_wl) _wl.addEventListener('click', () => setWallPanelOpen());
+
+  const _la = document.getElementById('lightAddBtn');
+  if (_la) _la.addEventListener('click', () => { setLightPlaceMode(); closeAddMenu(); });
+
   document.getElementById('hexGridScale').addEventListener('input', e => setHexScale(e.target.value));
   wireMapZoom();
   wireCollapsers();

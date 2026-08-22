@@ -214,6 +214,318 @@ const thorngateNpcs = [
   },
 ];
 
+// ─── Demo monster templates ──────────────────────────────────────────────────
+// Four homebrew creatures with portraits, so the monster library and the map
+// tool's token picker have something real to show. Stat blocks are the author's
+// own work — no SRD or published-book content is redistributed here.
+const demoMonsters = [
+    {
+      "template_id": "custom_bonebeak_female",
+      "name": "Bonebeak (female)",
+      "source": "custom",
+      "cr": "1/4",
+      "type": "fey (mount)",
+      "size": "Large",
+      "data": {
+        "name": "Bonebeak (female)",
+        "size": "Large",
+        "type": "fey (mount)",
+        "alignment": "unaligned",
+        "ac": "12",
+        "hp": "13 (2d10 + 2)",
+        "speed": "40 ft.",
+        "ms_str": 13,
+        "ms_dex": 14,
+        "ms_con": 12,
+        "ms_int": 2,
+        "ms_wis": 12,
+        "ms_cha": 7,
+        "savingThrows": "",
+        "skills": "Perception +3, Stealth +4",
+        "senses": "passive Perception 13",
+        "languages": "",
+        "dmgVuln": "",
+        "dmgRes": "",
+        "dmgImm": "",
+        "condImm": "",
+        "cr": "1/4",
+        "xp": 50,
+        "traits": [
+          {
+            "name": "Long Jump",
+            "text": "As part of its movement, it can jump up to 20 feet without needing a running start, and doing so doesn't provoke opportunity attacks."
+          },
+          {
+            "name": "Muted Plumage",
+            "text": "The female's russet and cream feathers break up her outline. She has advantage on Dexterity (Stealth) checks made in scrub, grass or broken ground."
+          }
+        ],
+        "actions": [
+          {
+            "name": "Claw",
+            "text": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 1d6 + 1 slashing damage.",
+            "toHit": "+3",
+            "damage": "1d6+1",
+            "damageType": "slashing",
+            "range": "5 ft.",
+            "rangeKind": "reach"
+          },
+          {
+            "name": "Mount",
+            "text": "A Bonebeak is a Large creature and can be ridden as a mount by one Medium or smaller creature."
+          }
+        ],
+        "reactions": [],
+        "legendary": [],
+        "legendaryDesc": "",
+        "lairActions": "",
+        "lore": "A female Bonebeak wears warm russet and cream, edged in violet — colouring that vanishes into dry scrub and broken ground. She is the same size and speed as a male and just as strong under saddle, but far harder to spot, which makes her the mount of choice for scouts and couriers.\n\nThe Bonebeak is a large, feathered beast of burden — long-legged and swift, with a raptor's hooked beak, a bright crest of plumage, scaled taloned feet, and a long, sweeping tail. Though it is a bird in nearly every part, it is bred and broken to the saddle like a horse: a grown Bonebeak can bear a rider at a hard run, or clear an obstacle in a single bounding leap.\n\nA young Bonebeak is known as a beakling.\n\n[Ability scores derived, not printed in the source: STR 13 and the Claw's +3 / 1d6+1 fix each other (prof +2 at CR 1/4); DEX 14 is fixed by the unarmoured AC 12. CON 12, INT 2, WIS 12, CHA 7 follow the SRD CR 1/4 mounts. HP corrected to 13 (2d10 + 2): a Large creature uses d10 hit dice, and the printed \"2d8 + 1\" was neither the Large die nor divisible across 2 dice.]",
+        "image": "/npcs/monsters/bonebeak_female.png"
+      }
+    },
+    {
+      "template_id": "custom_bonebeak_male",
+      "name": "Bonebeak (male)",
+      "source": "custom",
+      "cr": "1/4",
+      "type": "fey (mount)",
+      "size": "Large",
+      "data": {
+        "name": "Bonebeak (male)",
+        "size": "Large",
+        "type": "fey (mount)",
+        "alignment": "unaligned",
+        "ac": "12",
+        "hp": "13 (2d10 + 2)",
+        "speed": "40 ft.",
+        "ms_str": 13,
+        "ms_dex": 14,
+        "ms_con": 12,
+        "ms_int": 2,
+        "ms_wis": 12,
+        "ms_cha": 7,
+        "savingThrows": "",
+        "skills": "Perception +3",
+        "senses": "passive Perception 13",
+        "languages": "",
+        "dmgVuln": "",
+        "dmgRes": "",
+        "dmgImm": "",
+        "condImm": "",
+        "cr": "1/4",
+        "xp": 50,
+        "traits": [
+          {
+            "name": "Long Jump",
+            "text": "As part of its movement, it can jump up to 20 feet without needing a running start, and doing so doesn't provoke opportunity attacks."
+          },
+          {
+            "name": "Bright Plumage",
+            "text": "The male's blue-and-green feathers are vivid and unmistakable. It has disadvantage on Dexterity (Stealth) checks made in the open, and any creature has advantage on Wisdom (Perception) checks to notice it at a distance."
+          },
+          {
+            "name": "Display",
+            "text": ""
+          }
+        ],
+        "actions": [
+          {
+            "name": "Claw",
+            "text": "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 1d6 + 1 slashing damage.",
+            "toHit": "+3",
+            "range": "5 ft.",
+            "rangeKind": "reach",
+            "damage": "1d6+1"
+          },
+          {
+            "name": "Mount",
+            "text": "A Bonebeak is a Large creature and can be ridden as a mount by one Medium or smaller creature."
+          }
+        ],
+        "reactions": [],
+        "legendary": [],
+        "legendaryDesc": "",
+        "lairActions": "",
+        "lore": "A male Bonebeak carries brilliant blue and green plumage, a tall spiked crest, and a long sweeping display tail. The colour is for courtship and rivalry, not concealment — a mounted male is visible across open ground long before a female would be. Riders who value speed and presence choose males; riders who value going unseen do not.\n\nThe Bonebeak is a large, feathered beast of burden — long-legged and swift, with a raptor's hooked beak, a bright crest of plumage, scaled taloned feet, and a long, sweeping tail. Though it is a bird in nearly every part, it is bred and broken to the saddle like a horse: a grown Bonebeak can bear a rider at a hard run, or clear an obstacle in a single bounding leap.\n\nDuring mating the males the male raises its crest and fans its tail. Rival males perform this display near females that choose the winner. Sometimes females will approach the loser and rip his crest feathers, such a male will have a harder time to win in his next attempt and if it fails during the whole mating season it will naturally lose all of his crest feathers and become sick and depressed. \nIn case of mating the female and male will pair for a Tol until she produces up to 5 eggs in a span of 2 Tendays and lay them in a hidden nest inside a cave, borrow or thick bushes. The male will take care of the female and will hunt small prey and bring it to her. The eggs will hatch within 3 to 5 Tendays and a young Bonebeak, known as a beakling will follow the mother for a Tol. After that time the Beakling, grown to the size of a big dog, will wander off and become a solitary hunter. It will grow for another Tol before it becomes a full grown Bonebeak.",
+        "image": "/npcs/monsters/bonebeak_male.png"
+      }
+    },
+    {
+      "template_id": "custom_dragon_mule",
+      "name": "Dragon Mule",
+      "source": "custom",
+      "cr": "3",
+      "type": "dragon",
+      "size": "Large",
+      "data": {
+        "name": "Dragon Mule",
+        "size": "Large",
+        "type": "dragon",
+        "alignment": "unaligned",
+        "ac": "18 (natural armor)",
+        "hp": "5d20+30 (80)",
+        "speed": "30 ft. walk, 85 ft fly.",
+        "ms_str": 22,
+        "ms_dex": 10,
+        "ms_con": 20,
+        "ms_int": 5,
+        "ms_wis": 10,
+        "ms_cha": 7,
+        "savingThrows": "Proficiency: STR (+8), CON (+7)",
+        "skills": "Perception (+6)",
+        "senses": "Darkvision 120 ft, Passive Perception 16 Saving throws Proficiency: STR (+8), CON (+7) Skills: Perception (+6)",
+        "languages": "Understands Draconic and High Draconic but can't speak them.",
+        "dmgVuln": "",
+        "dmgRes": "",
+        "dmgImm": "",
+        "condImm": "",
+        "cr": "3",
+        "xp": 700,
+        "traits": [
+          {
+            "name": "Fearless",
+            "text": "Dragon Mules will fight to the death on any opportunity. As such they are immune to fear."
+          }
+        ],
+        "actions": [
+          {
+            "name": "Multiattack",
+            "text": "The dragon Mule attacks three times, once with its bite, once with its claws and once with its tail."
+          },
+          {
+            "name": "Bite",
+            "text": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 11 (2d8 + 3) piercing damage.",
+            "toHit": "+5",
+            "range": "5 ft.",
+            "rangeKind": "reach",
+            "damage": "2d8+3",
+            "damageType": "piercing"
+          },
+          {
+            "name": "Claws",
+            "text": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) piercing damage.",
+            "toHit": "+5",
+            "range": "5 ft.",
+            "rangeKind": "reach",
+            "damage": "1d8+3",
+            "damageType": "piercing"
+          },
+          {
+            "name": "Tail",
+            "text": "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) bludgeoning damage.",
+            "toHit": "+5",
+            "range": "5 ft.",
+            "rangeKind": "reach",
+            "damage": "1d6+3",
+            "damageType": "bludgeoning"
+          },
+          {
+            "name": "Domesticated Dragons",
+            "text": "Dragon Mules originnate from dragons and were probably an off shoot of dragon which was born weak and could not support healthy wings and dragonfire glands. Over time these creatures survived and lost their wings and the ability the breath fire completely."
+          }
+        ],
+        "reactions": [],
+        "legendary": [],
+        "legendaryDesc": "",
+        "lairActions": "",
+        "lore": "Large Dragon, Unaligned",
+        "image": "/npcs/monsters/dragon_mule.jpg"
+      }
+    },
+    {
+      "template_id": "custom_horned_lion",
+      "name": "Horned Lion",
+      "source": "custom",
+      "cr": "3",
+      "type": "beast",
+      "size": "Large",
+      "data": {
+        "name": "Horned Lion",
+        "size": "Large",
+        "type": "beast",
+        "alignment": "unaligned",
+        "ac": "14 (natural armor)",
+        "hp": "85 (10d10 + 30)",
+        "speed": "50 ft.",
+        "ms_str": 18,
+        "ms_dex": 14,
+        "ms_con": 16,
+        "ms_int": 3,
+        "ms_wis": 12,
+        "ms_cha": 6,
+        "savingThrows": "",
+        "skills": "Perception +3, Stealth +4",
+        "senses": "passive Perception 13",
+        "languages": "—",
+        "dmgVuln": "",
+        "dmgRes": "",
+        "dmgImm": "",
+        "condImm": "",
+        "cr": "3",
+        "xp": 700,
+        "traits": [
+          {
+            "name": "Keen Smell",
+            "text": "The Horned Lion has advantage on Wisdom (Perception) checks that rely on smell."
+          },
+          {
+            "name": "Charge",
+            "text": "If the Horned Lion moves at least 20 ft. straight toward a target and then hits it with a Gore on the same turn, the target takes an extra 2d6 piercing damage and must succeed on a DC 13 Strength saving throw or be knocked prone."
+          },
+          {
+            "name": "Running Leap",
+            "text": "With a 10-ft. running start, the Horned Lion can long jump up to 25 ft."
+          }
+        ],
+        "actions": [
+          {
+            "name": "Multiattack",
+            "text": "The Horned Lion makes two attacks: one with its Gore and one with its Bite."
+          },
+          {
+            "name": "Gore",
+            "text": "+6 to hit, reach 5 ft., one target. Hit: 2d6 + 4 piercing damage.",
+            "toHit": "+6",
+            "damage": "2d6+4",
+            "damageType": "piercing",
+            "range": "5 ft.",
+            "rangeKind": "reach"
+          },
+          {
+            "name": "Bite",
+            "text": "+6 to hit, reach 5 ft., one target. Hit: 1d10 + 4 piercing damage.",
+            "toHit": "+6",
+            "damage": "1d10+4",
+            "damageType": "piercing",
+            "range": "5 ft.",
+            "rangeKind": "reach"
+          },
+          {
+            "name": "Claw",
+            "text": "+6 to hit, reach 5 ft., one target. Hit: 1d6 + 4 slashing damage.",
+            "toHit": "+6",
+            "damage": "1d6+4",
+            "damageType": "slashing",
+            "range": "5 ft.",
+            "rangeKind": "reach"
+          },
+          {
+            "name": "Roar (Recharge 6)",
+            "text": "The Horned Lion looses a bellowing roar. Each creature of its choice within 30 ft. that can hear it must succeed on a DC 13 Wisdom saving throw or be frightened until the end of the lion's next turn.",
+            "range": "30 ft.",
+            "rangeKind": "area"
+          }
+        ],
+        "reactions": [],
+        "legendary": [],
+        "legendaryDesc": "",
+        "lairActions": "",
+        "lore": "A great tawny cat the size of a plow-horse, the Horned Lion carries a pair of heavy, forward-curving horns above its mane — ram's horns set on a lion's skull. It hunts open country and broken rock, freezing flat in the long grass until prey wanders close, then exploding forward to drive its horns home before the victim ever hears it. Solitary and territorial, it favors a single crushing charge over a drawn-out brawl, and a cornered one looses a horn-rattling roar that sends lesser creatures scattering.",
+        "image": "/npcs/monsters/horned_lion.jpg"
+      }
+    }
+  ];
+
 async function seed() {
   if (!fs.existsSync(path.join(__dirname, 'node_modules', 'sql.js'))) {
     console.error('Run "npm install" first.');
@@ -327,11 +639,33 @@ async function seed() {
     );
   });
 
+  // Monster templates: the library the NPC tool and the map token picker read.
+  db.run(`CREATE TABLE IF NOT EXISTS monster_templates (
+    template_id TEXT PRIMARY KEY,
+    name        TEXT,
+    source      TEXT,
+    cr          TEXT,
+    type        TEXT,
+    size        TEXT,
+    data        TEXT,
+    created     INTEGER
+  )`);
+  demoMonsters.forEach(m => {
+    db.run(
+      `INSERT OR REPLACE INTO monster_templates
+       (template_id, name, source, cr, type, size, data, created)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [m.template_id, m.name, m.source, m.cr, m.type, m.size,
+       JSON.stringify(m.data), Date.now()]
+    );
+  });
+
   const dir = path.dirname(DB_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(DB_FILE, Buffer.from(db.export()));
   console.log(`Demo database written to ${DB_FILE}`);
   console.log(`  2 towns: Millhaven (${millhavenNpcs.length} NPCs), Thorngate (${thorngateNpcs.length} NPCs)`);
+  console.log(`  ${demoMonsters.length} monster templates with portraits`);
 }
 
 seed().catch(err => { console.error(err); process.exit(1); });

@@ -707,7 +707,9 @@ input.npc-edit-field { height: 1.7em; }
 .map-zoom-step:hover, .map-zoom-reset:hover { background: rgba(200,110,30,0.28); }
 /* Hex Grid control popover (hover/focus, like the atlas cell-size box) */
 .hexgrid-popover {
-  position: absolute; top: 100%; left: 0; margin-top: 4px; min-width: 150px;
+  /* Right-anchored: this sits at the far right of the toolbar, so it must grow
+     leftward or it opens past the edge of the map. */
+  position: absolute; top: 100%; right: 0; margin-top: 4px; min-width: 150px;
   background: #1c1206; border: 1px solid var(--seal-gold, #c8922a); border-radius: 4px;
   padding: 8px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.55); z-index: 60; display: none;
 }
@@ -971,6 +973,11 @@ input.npc-edit-field { height: 1.7em; }
   align-items: center;
   gap: 0.5rem;
   flex-wrap: nowrap;
+  /* Anchor the row to the RIGHT edge. Its dropdowns open downward from their own
+     button, so the last buttons in the row are the ones at risk of opening off
+     the side of the map — see the right-anchored panels below. */
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 /* ── SEARCH ── */
@@ -1244,6 +1251,20 @@ input.npc-edit-field { height: 1.7em; }
 }
 .map-action-menu-item:last-child { border-bottom: none; }
 .map-action-menu-item:hover { background: rgba(212,160,23,0.12); }
+
+/* Placement tools inside the Add menu. Unlike the other rows these ARM a mode
+   instead of creating something, so they carry the same gold dot the dropdown
+   menus use — the row stays lit while the tool is waiting for a map click.
+   The base rule is display:block, so the dot needs flex to sit beside the label. */
+.map-action-menu-item.place-item {
+  display: flex; align-items: center; gap: 7px;
+}
+.map-action-menu-item.place-item.on { color: #f2e8cc; }
+/* A visual break between "create a thing" and "arm a tool". */
+.map-action-sep {
+  height: 1px; margin: 3px 0;
+  background: rgba(212,160,23,0.25);
+}
 .map-switch-btn {
   background: none;
   border: none;
@@ -1382,4 +1403,462 @@ body.placing-token #mapFrame { cursor: crosshair; }
   width: auto; height: auto;         /* drop calc(100% - 4px); sizeTokenEl sets both */
   clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
   border: none;
+}
+
+/*  AREA EFFECTS 
+   Spell/hazard areas (cone, line, painted cells) drawn as one SVG layer over the map.
+   The layer sits above the hex grid but BELOW tokens, so a creature standing in a
+   fire is still fully visible — the effect washes the ground, it doesn't hide who
+   is in it. pointer-events stay off except while the DM is actively painting. */
+#map-effects-overlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;                /* hex grid is 1-2, tokens are 5+ */
+  overflow: visible;
+}
+#map-effects-overlay.painting { pointer-events: auto; cursor: crosshair; }
+#map-effects-overlay.hidden { display: none; }
+
+/* Each effect is a <g> holding the filled shape plus its soft outline. The colours
+   are deliberately low-alpha: these overlay terrain art that must stay readable. */
+.map-effect { transition: opacity .18s ease; }
+.map-effect.effect-selected { outline: none; }
+.map-effect.effect-selected .fx-body { stroke-width: 2.5; }
+
+/* fire — red core bleeding to yellow at the edges */
+.fx-fire .fx-body     { fill: url(#fxFireGrad); stroke: #ff8a2b; stroke-opacity: .85; }
+/* poison — green, slightly denser than fire so it reads as a lingering cloud */
+.fx-poison .fx-body   { fill: url(#fxPoisonGrad); stroke: #6fd13a; stroke-opacity: .8; }
+/* acid — yellow-green, brighter and more caustic than poison */
+.fx-acid .fx-body     { fill: url(#fxAcidGrad); stroke: #c8e024; stroke-opacity: .85; }
+/* darkness — near-opaque black; this one is MEANT to obscure the map beneath */
+.fx-darkness .fx-body { fill: url(#fxDarkGrad); stroke: #2a2440; stroke-opacity: .9; }
+
+/* A slow blink, so an area reads as live magic rather than a painted decal. The
+   swing is wide enough to notice from across the table but never fully clears —
+   the floor stays marked at the dimmest point, so nobody loses track of where the
+   hazard is mid-fade. Each style breathes at its own rate so overlapping areas
+   don't throb in lockstep. ease-in-out keeps the turn at each end soft. */
+.fx-fire .fx-body     { animation: fxBlink 5s   ease-in-out infinite; }
+.fx-acid .fx-body     { animation: fxBlink 6s   ease-in-out infinite; }
+.fx-poison .fx-body   { animation: fxBlink 7.5s ease-in-out infinite; }
+/* Darkness blinks too, but shallower: it is meant to obscure, so it must never
+   thin out enough to reveal what it is hiding. */
+.fx-darkness .fx-body { animation: fxBlinkDark 9s ease-in-out infinite; }
+
+@keyframes fxBlink     { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@keyframes fxBlinkDark { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+
+/* Respect a reduced-motion preference: hold the effects at full strength rather
+   than animating. They stay perfectly readable, just still. */
+@media (prefers-reduced-motion: reduce) {
+  .map-effect .fx-body { animation: none; opacity: 1; }
+}
+
+/* The drag preview sits still at partial strength so the DM can aim it. */
+.map-effect.fx-preview .fx-body { animation: none; opacity: .7; }
+
+.fx-label {
+  font-family: 'Cinzel', serif; font-size: 11px; fill: #f2e8cc;
+  paint-order: stroke; stroke: #14100a; stroke-width: 3px; stroke-linejoin: round;
+  pointer-events: none; text-anchor: middle;
+}
+
+/*  the DM's effect panel  */
+.effects-popover {
+  /* right:0, not left:0 — this button sits at the right end of the toolbar, so a
+     panel growing rightward runs straight off the map. Growing leftward keeps it
+     over the map whatever the window width. */
+  display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+  background: #17110a; border: 1px solid #4a3a18; border-radius: 4px;
+  padding: 10px; width: 232px; box-shadow: 0 8px 22px rgba(0,0,0,.6);
+}
+#effectsWrap:hover .effects-popover, #effectsWrap:focus-within .effects-popover { display: block; }
+.effects-popover label {
+  display: block; font-family: 'Cinzel', serif; font-size: 9px; letter-spacing: .1em;
+  text-transform: uppercase; color: #c8922a; margin: 8px 0 4px;
+}
+.effects-popover label:first-child { margin-top: 0; }
+.fx-row { display: flex; gap: 4px; }
+.fx-chip {
+  flex: 1; text-align: center; cursor: pointer; user-select: none;
+  font-family: 'Cinzel', serif; font-size: 10px; letter-spacing: .04em;
+  padding: 5px 2px; border-radius: 3px; border: 1px solid #4a3a18;
+  background: #0e0a04; color: #b9a878;
+}
+.fx-chip:hover { border-color: #7a6128; color: #f2e8cc; }
+.fx-chip.on { border-color: var(--seal-gold, #c8922a); color: #14100a; font-weight: 700; }
+.fx-chip.on[data-style="fire"]     { background: linear-gradient(#ff6a2b, #ffd23f); }
+.fx-chip.on[data-style="poison"]   { background: linear-gradient(#4faa2a, #8fe04a); }
+.fx-chip.on[data-style="acid"]     { background: linear-gradient(#9fbf16, #e8f24a); }
+.fx-chip.on[data-style="darkness"] { background: linear-gradient(#2b2740, #575074); color: #f2e8cc; }
+.fx-chip.on[data-kind]             { background: var(--seal-gold, #c8922a); }
+.effects-popover .fx-hint { font-size: 10px; color: #8a7a55; line-height: 1.45; margin-top: 8px; }
+.fx-actions { display: flex; gap: 4px; margin-top: 9px; }
+.fx-actions button {
+  flex: 1; cursor: pointer; font-family: 'Cinzel', serif; font-size: 10px;
+  padding: 5px 4px; border-radius: 3px; border: 1px solid #4a3a18;
+  background: #0e0a04; color: #b9a878;
+}
+.fx-actions button:hover { border-color: #7a6128; color: #f2e8cc; }
+.fx-actions button.fx-danger:hover { border-color: #a33; color: #ff9c9c; }
+.house-map-btn.effects-on { border-color: var(--seal-gold, #c8922a); color: #f2e8cc; }
+
+/* ── VISION: walls, lights, fog ─────────────────────────────────────────────
+   Walls and light markers are DM guides: they sit above the effects layer but
+   below tokens. The FOG layer is the exception — it sits above everything so it
+   can genuinely hide a token that the viewer cannot see. */
+#map-vision-overlay {
+  position: absolute; pointer-events: none; z-index: 4; overflow: visible;
+}
+#map-vision-overlay.placing { pointer-events: auto; cursor: crosshair; }
+
+.vis-wall { stroke: #7fd4ff; stroke-width: 3; stroke-linecap: round; opacity: .85;
+            filter: drop-shadow(0 0 3px rgba(60,180,255,.55)); }
+.vis-point circle { fill: #10243a; stroke: #7fd4ff; stroke-width: 2; }
+.vis-point text { fill: #d8f2ff; font: 700 10px 'Cinzel', serif; text-anchor: middle; }
+.vis-point.vis-point-sel circle { stroke: #ffd24a; stroke-width: 3; }
+/* Points and lights are ALWAYS clickable, not just while placing: right-clicking
+   one opens its menu, and if they ignored pointer events the browser's own
+   context menu would open over the map instead. The overlay itself stays
+   click-through so it never blocks dragging tokens or panning the map. */
+.vis-point, .vis-light { pointer-events: auto; cursor: context-menu; }
+#map-vision-overlay.placing .vis-point,
+#map-vision-overlay.placing .vis-light { cursor: pointer; }
+.vis-light-ring { fill: none; stroke: rgba(255,255,255,.55); stroke-width: 1.5; }
+.vis-light-pool { pointer-events: none; }
+
+/* The fog itself. Dark = unseen, painted near-opaque so tokens inside vanish.
+   Dim = seen but unlit: colour is drained rather than blacked out, so the DM can
+   still read the terrain while the tier stays obviously different from lit. */
+#map-fog-overlay { position: absolute; pointer-events: none; z-index: 90; overflow: visible; }
+#map-fog-overlay.hidden { display: none; }
+.fog-dark { fill: #05060a; opacity: .93; }
+/* Dim is what darkvision sees: the terrain is readable but drained of colour.
+   A flat wash cannot desaturate what is underneath, so the shape is filled with
+   a backdrop-filter instead — the map beneath genuinely turns grey, which is the
+   point, rather than being tinted grey-blue. */
+/* Layer 1 — strip the colour. A mid-grey painted with mix-blend-mode:saturation
+   takes the SATURATION of this layer (zero) and keeps the hue and lightness of
+   what is behind, which is exactly greyscale. Unlike backdrop-filter this is
+   well defined for SVG shapes, and it desaturates tokens and light pools too,
+   since they sit below the fog layer. */
+/* The blend has to be on the OVERLAY, not the path: a blending child inside a
+   stacking context can only see its siblings, and the fog overlay creates one.
+   This sibling sits above the map, tokens and lights and drains their colour. */
+#map-grey-overlay {
+  position: absolute; pointer-events: none; z-index: 89; overflow: visible;
+  mix-blend-mode: saturation;
+}
+.fog-desaturate { fill: #808080; }
+/* Layer 2 — a light darkening wash, so a dim cell reads dimmer than a lit one.
+   Kept neutral grey so it cannot reintroduce a colour cast. */
+.fog-dim {
+  fill: #2a2a2a;
+  opacity: .34;
+}
+
+/* ── the wall points panel ─────────────────────────────────────────────────── */
+#wallPanel {
+  position: absolute; top: 54px; right: 12px; width: 208px; z-index: 120;
+  background: #12100c; border: 1px solid #4a3a18; border-radius: 5px;
+  box-shadow: 0 8px 22px rgba(0,0,0,.6); font-family: 'Cinzel', serif; display: none;
+}
+#wallPanel.open { display: block; }
+#wallPanelHead {
+  display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+  padding: 7px 9px; border-bottom: 1px solid #3a2e14; color: #c8922a;
+  font-size: 10px; letter-spacing: .1em; text-transform: uppercase; user-select: none;
+}
+#wallPanelHead::after { content: '\25BE'; font-size: 11px; }
+#wallPanel.collapsed #wallPanelHead { border-bottom: none; }
+#wallPanel.collapsed #wallPanelHead::after { content: '\25B8'; }
+#wallPanel.collapsed #wallPanelBody { display: none; }
+#wallPanelBody { padding: 8px 9px 10px; max-height: 46vh; overflow-y: auto; }
+#wallSearch {
+  width: 100%; background: #0e0a04; border: 1px solid #4a3a18; color: #f2e8cc;
+  font-family: 'Cinzel', serif; font-size: 12px; padding: 4px 6px; border-radius: 3px;
+  outline: none; margin-bottom: 8px;
+}
+#wallSearch:focus { border-color: var(--seal-gold, #c8922a); }
+.wall-row { border: 1px solid #3a2e14; border-radius: 4px; padding: 6px; margin-bottom: 6px; background: #0e0a04; }
+.wall-row-head { display: flex; align-items: center; justify-content: space-between; }
+.wall-num { color: #7fd4ff; font-weight: 700; font-size: 13px; }
+.wall-del { background: none; border: none; color: #8a7a55; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+.wall-del:hover { color: #ff9c9c; }
+.wall-links { margin: 5px 0; display: flex; flex-wrap: wrap; gap: 3px; }
+.wall-link {
+  background: #16283a; border: 1px solid #2d5b7a; color: #a8dcf5; border-radius: 3px;
+  padding: 1px 5px; font-size: 11px; cursor: pointer;
+}
+.wall-link:hover { border-color: #a33; color: #ff9c9c; }
+.wall-none { color: #6a5c3c; font-size: 10px; font-style: italic; }
+.wall-connect { display: flex; gap: 4px; }
+.wall-target {
+  flex: 1; min-width: 0; background: #0b0803; border: 1px solid #4a3a18; color: #f2e8cc;
+  font-family: 'Cinzel', serif; font-size: 11px; padding: 3px 5px; border-radius: 3px; outline: none;
+}
+.wall-go {
+  background: #1c3a1c; border: 1px solid #3f7a3f; color: #b6f0a8; cursor: pointer;
+  font-family: 'Cinzel', serif; font-size: 10px; padding: 3px 8px; border-radius: 3px;
+}
+.wall-go:hover { background: #245024; border-color: #5aa85a; color: #d8ffd0; }
+.wall-empty { color: #8a7a55; font-size: 11px; line-height: 1.5; }
+
+/* ── light options menu (right-click a light) ──────────────────────────────── */
+.light-menu {
+  /* Widened from 178px when the colour picker moved in here: the palette is an
+     11-column grid, and at the old width each swatch was ~11px — too small to hit. */
+  position: fixed; z-index: 4300; width: 236px; background: #140f06;
+  border: 1px solid #4a3410; border-radius: 6px; padding: 9px;
+  box-shadow: 0 8px 26px rgba(0,0,0,.65); font-family: 'Cinzel', serif;
+}
+.light-menu-title { color: #c8922a; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 7px; }
+/* The title bar doubles as the drag handle. Widened hit area and a grab cursor so
+   it is obviously grabbable; user-select off or the label highlights mid-drag. */
+.menu-draggable {
+  cursor: grab; user-select: none; touch-action: none;
+  margin: -9px -9px 7px; padding: 8px 9px 7px;
+  border-bottom: 1px solid #2b1f0c;
+}
+.menu-draggable:hover { background: #1b1409; }
+.menu-dragging { cursor: grabbing; background: #241a0b; }
+.light-menu label { display: block; color: #8a7a55; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; margin: 7px 0 3px; }
+.light-menu input[type="number"] {
+  width: 100%; background: #0e0a04; border: 1px solid #4a3a18; color: #f2e8cc;
+  font-family: 'Cinzel', serif; font-size: 12px; padding: 3px 6px; border-radius: 3px; outline: none;
+}
+.light-menu input[type="range"] { width: 100%; }
+/* The HSB picker inside the light menu. Same markup and classes as the effects
+   panel (.fx-palette / .fx-slider), so the two pickers stay identical by
+   construction rather than by two copies of the styling. */
+.lt-picker { margin-top: 8px; }
+.lt-picker .fx-palette { grid-template-columns: repeat(11, 1fr); gap: 3px; }
+/* Fire and White ignore the custom colour, so the picker is dimmed and inert
+   rather than hidden — removing it would make the menu jump on every chip click. */
+.lt-picker-off { opacity: .35; pointer-events: none; filter: saturate(.4); }
+
+.lt-colors { display: flex; gap: 4px; }
+.lt-chip {
+  flex: 1; text-align: center; cursor: pointer; font-size: 10px; padding: 4px 2px;
+  border: 1px solid #4a3a18; border-radius: 3px; background: #0e0a04; color: #b9a878;
+}
+.lt-chip:hover { border-color: #7a6128; color: #f2e8cc; }
+.lt-chip.on { border-color: var(--seal-gold, #c8922a); color: #14100a; font-weight: 700; background: var(--seal-gold, #c8922a); }
+.lt-remove {
+  width: 100%; margin-top: 9px; background: #2a1010; border: 1px solid #5a2020; color: #ff9c9c;
+  font-family: 'Cinzel', serif; font-size: 10px; padding: 5px; border-radius: 3px; cursor: pointer;
+}
+.lt-remove:hover { background: #3a1616; border-color: #a33; }
+/* An armed vision tool (placing points/lights) — tinted, but still clearly a
+   button you can press again. */
+.house-map-btn.vision-on {
+  border-color: #7fd4ff; color: #d8f2ff;
+  background: #16303f; box-shadow: inset 0 0 0 1px rgba(127,212,255,.25);
+}
+
+/* Show view is different: while it is on, a fog layer is covering the map and
+   hiding tokens. That state has to be unmistakable, or it looks like the map
+   broke. Filled, with a soft pulse and a live dot. */
+.house-map-btn.vision-showing {
+  background: linear-gradient(#2f6d8c, #1d4a63);
+  border-color: #9fe4ff; color: #f2fbff; font-weight: 700;
+  box-shadow: 0 0 10px rgba(127,212,255,.45), inset 0 1px 0 rgba(255,255,255,.18);
+  animation: visionPulse 2.4s ease-in-out infinite;
+}
+.house-map-btn.vision-showing::before {
+  content: ''; display: inline-block; width: 7px; height: 7px;
+  border-radius: 50%; background: #baf0ff; margin-right: 6px;
+  vertical-align: middle; box-shadow: 0 0 6px #7fd4ff;
+}
+@keyframes visionPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(127,212,255,.35), inset 0 1px 0 rgba(255,255,255,.18); }
+  50%      { box-shadow: 0 0 15px rgba(127,212,255,.7),  inset 0 1px 0 rgba(255,255,255,.18); }
+}
+@media (prefers-reduced-motion: reduce) { .house-map-btn.vision-showing { animation: none; } }
+/* The token whose view "Show view" will draw. */
+.map-token.token-vision-sel { outline: 2px solid #7fd4ff; outline-offset: 2px; border-radius: 3px; }
+/* The point a chained placement will link from — shows where the run ends. */
+.vis-point.vis-point-chain circle { stroke: #7cf07c; stroke-width: 3; }
+.vis-point.vis-point-chain text { fill: #dfffdf; }
+.house-map-btn.flash { background: #2a4a2a; transition: background .2s ease; }
+/* Wall-point menu (shares the light menu's frame). */
+.light-menu .pt-info { color: #8a7a55; font-size: 10px; margin-bottom: 7px; }
+.light-menu .pt-continue, .light-menu .pt-endrun {
+  width: 100%; margin-bottom: 5px; background: #0e0a04; border: 1px solid #4a3a18;
+  color: #b9a878; font-family: 'Cinzel', serif; font-size: 10px; padding: 5px;
+  border-radius: 3px; cursor: pointer; text-align: left;
+}
+.light-menu .pt-continue:hover, .light-menu .pt-endrun:hover { border-color: #7a6128; color: #f2e8cc; }
+/* The point a click would snap to — shown while placing, so it is obvious a
+   click will LINK to this point rather than create a new one beside it. */
+.vis-point.vis-point-snap circle { stroke: #ffd24a; stroke-width: 3.5; r: 11; }
+.vis-point.vis-point-snap text { fill: #fff3cf; }
+/* In Edit positions the wall points become draggable handles: bigger hit area
+   and a move cursor, so it is obvious they can be repositioned here and only
+   here. Outside this mode the wall geometry is fixed. */
+/* Edit positions: both wall points AND light sources can be dragged, so both
+   show the move cursor and the dashed "grab me" outline. */
+#map-vision-overlay.editing .vis-point,
+#map-vision-overlay.editing .vis-light { cursor: move; }
+#map-vision-overlay.editing .vis-point circle { stroke-dasharray: 3 2; }
+#map-vision-overlay.editing .vis-point:hover circle { stroke: #ffd24a; stroke-width: 3; }
+#map-vision-overlay.editing .vis-light-ring { stroke-dasharray: 3 2; }
+#map-vision-overlay.editing .vis-light:hover .vis-light-ring {
+  stroke: #ffd24a; stroke-width: 3;
+}
+/* Walls hidden: they still block sight, they just are not drawn. Applied to the
+   wall parts only — light markers keep their own visibility rules. */
+#map-vision-overlay.walls-hidden .vis-wall,
+#map-vision-overlay.walls-hidden .vis-point { display: none; }
+/*  Show / hide dropdown  */
+.showhide-menu {
+  display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 130;
+  background: #17110a; border: 1px solid #4a3a18; border-radius: 4px;
+  padding: 4px; min-width: 150px; box-shadow: 0 8px 22px rgba(0,0,0,.6);
+}
+.showhide-menu.open { display: block; }
+.sh-item {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+  font-family: 'Cinzel', serif; font-size: 11px; color: #8a7a55;
+  padding: 6px 8px; border-radius: 3px;
+}
+.sh-item:hover { background: #241c0e; color: #f2e8cc; }
+/* The dot is the state: hollow = hidden, filled gold = shown. */
+.sh-dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  border: 1px solid #6a5a30; background: transparent; flex: none;
+}
+.sh-item.on { color: #f2e8cc; }
+/* Filled dot = this row is on. --seal-gold lives in atlas_style.css, which this
+   tool does not load, so it always fell back to the muted #c8922a. --gold2 IS
+   defined in the :root above and reads as a clear yellow at 9px. */
+.sh-item.on .sh-dot {
+  background: var(--gold2, #d4a017);
+  border-color: var(--gold2, #d4a017);
+  box-shadow: 0 0 6px rgba(212,160,23,.7);
+}
+/* A token hidden from players. DM-only view: clearly present but obviously not
+   part of what the table can see. */
+.map-token.token-hidden { opacity: .45; }
+.map-token.token-hidden .map-token-hex { filter: grayscale(.7); }
+/* The two markers read differently on purpose. "(hidden)" is a DM decision and
+   uses a dark red; "(in shadow)" is a fact about the current viewpoint and uses
+   a cool grey-blue. Only the marker is tinted, so the token's own name stays
+   legible in both cases. */
+.tok-mark-hidden { color: #8f2020; font-style: italic; font-weight: 700; }
+.tok-mark-shadow { color: #7c93b8; font-style: italic; }
+
+/* In shadow: DM-only state, so it must be visible but obviously not what the
+   table can see. Dimmed and desaturated, never removed. */
+.map-token.token-in-shadow { opacity: .55; }
+.map-token.token-in-shadow .map-token-hex { filter: grayscale(.55) brightness(.8); }
+/* Where a dragged token started. Translucent and inert, so it reads as a memory
+   of the old position rather than a second creature. */
+.map-token.token-origin-ghost {
+  opacity: .32; pointer-events: none; filter: grayscale(.5);
+  transition: none; z-index: 4;
+}
+.map-token.token-origin-ghost .map-token-name { opacity: .8; }
+/* Map switcher rows: the name is the button, with a small delete control beside
+   it for extra maps. The x stays quiet until hovered, so the list still reads as
+   a list of maps rather than a row of delete buttons. */
+.map-switch-row { display: flex; align-items: stretch; }
+.map-switch-row .map-action-menu-item { flex: 1; text-align: left; }
+.map-switch-del {
+  flex: none; width: 22px; border: none; background: none; cursor: pointer;
+  color: #7a6a48; font-size: 15px; line-height: 1; padding: 0 4px;
+  opacity: .45; transition: opacity .12s ease, color .12s ease;
+}
+.map-switch-row:hover .map-switch-del { opacity: 1; }
+.map-switch-del:hover { color: #d05555; }
+
+/* ── custom effect colour picker ────────────────────────────────────────────
+   Sits beside the line-width field: width on the left, the current colour and
+   its picker on the right. */
+.fx-split { display: flex; gap: 8px; align-items: flex-end; }
+.fx-split-col { flex: 1; min-width: 0; }
+.fx-chip-spacer { flex: 1; }
+.fx-swatch {
+  width: 100%; height: 26px; border-radius: 3px; border: 1px solid #4a3a18;
+  background: #c86ef0; cursor: default;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.35);
+}
+.fx-picker { margin-top: 8px; }
+
+/* Quick palette. Two rows of ready-made colours — the common case, so it comes
+   before the sliders rather than after them. */
+.fx-palette {
+  display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; margin-bottom: 8px;
+}
+.fx-pal {
+  aspect-ratio: 1; border: 1px solid rgba(0,0,0,.45); border-radius: 2px;
+  cursor: pointer; padding: 0; transition: transform .1s ease, box-shadow .1s ease;
+}
+.fx-pal:hover { transform: scale(1.25); box-shadow: 0 0 6px rgba(0,0,0,.6); z-index: 1; }
+
+/* The sliders show their own result: the hue bar is a full spectrum, and the
+   saturation/brightness bars are repainted in the current hue as you drag. */
+.fx-slider {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 12px; border-radius: 3px; outline: none;
+  border: 1px solid #4a3a18; margin-bottom: 2px; cursor: pointer;
+}
+.fx-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 11px; height: 16px; border-radius: 2px;
+  background: #f2e8cc; border: 1px solid #14100a; cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+.fx-slider::-moz-range-thumb {
+  width: 11px; height: 16px; border-radius: 2px;
+  background: #f2e8cc; border: 1px solid #14100a; cursor: pointer;
+}
+.fx-hue {
+  background: linear-gradient(90deg,
+    #ff0000 0%, #ffff00 17%, #00ff00 33%,
+    #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+}
+.effects-popover .fx-picker label { margin-top: 6px; }
+
+/* A custom effect blinks like the presets. Its colours come from an inline
+   gradient, so only the timing lives here. */
+.fx-custom .fx-body { animation: fxBlink 5.5s ease-in-out infinite; }
+.fx-chip.on[data-style="custom"] { background: var(--seal-gold, #c8922a); }
+
+/* Magic and water. Magic pulses a little faster than the elemental effects —
+   it reads as actively sustained. Water is the slowest of all: it is terrain,
+   not a spell, so it should sit almost still. */
+.fx-magic .fx-body { fill: url(#fxMagicGrad); stroke: #a97dff; stroke-opacity: .88;
+                     animation: fxBlink 4.5s ease-in-out infinite; }
+.fx-water .fx-body { fill: url(#fxWaterGrad); stroke: #6f92ff; stroke-opacity: .80;
+                     animation: fxBlink 8.5s ease-in-out infinite; }
+.fx-chip.on[data-style="magic"] { background: linear-gradient(#7b3fe4, #c4a6ff); color: #f7f2ff; }
+.fx-chip.on[data-style="water"] { background: linear-gradient(#3a5fe0, #8fb4ff); color: #f2fbff; }
+/* The Block vision / Light dropdowns reuse the Show-hide menu styling. Their
+   rows are actions rather than toggles, so the dot only fills for the ones that
+   really have an on/off state (Add points, Show points, Night). */
+#blockVisionMenu, #lightMenu { min-width: 132px; }
+/* The points panel can be dragged by its header, so show the grab cursor there. */
+#wallPanelHead { cursor: grab; touch-action: none; }
+#wallPanelHead:active { cursor: grabbing; }
+
+/* The dropdowns sit 6px below their button. That gap is dead space: moving the
+   pointer from the button to an option crosses it, the wrapper reports
+   pointerleave, and the menu closes mid-travel. A transparent bridge over the
+   gap keeps the pointer "inside" the whole way down. (The close delay is a
+   second safety net, for slipping off the side.) */
+#blockVisionMenu::before, #lightMenu::before, #showHideMenu::before {
+  content: ''; position: absolute; left: 0; right: 0;
+  top: -8px; height: 8px;
+}
+/* A token only partly in view. The clip-path does the hiding; this just softens
+   the cut edge so it reads as "obscured" rather than as a rendering glitch. */
+.map-token.token-partial .map-token-hex { filter: brightness(.9); }
+.map-token.token-partial .map-token-name { opacity: .75; }
+/* A token-menu row that is currently active (e.g. you are viewing through this
+   token), so the menu shows state rather than only offering actions. */
+.token-menu-item.token-menu-on {
+  color: #d8f2ff;
+  border-left: 2px solid #7fd4ff;
+  background: rgba(127, 212, 255, 0.10);
 }

@@ -1867,12 +1867,21 @@ function listNpcSheets() {
   // monster_data comes along so callers know the creature's SIZE category (the map tool
   // scales a token's footprint from it). Only that one field is lifted out — the rest of
   // the stat block stays out of this list, which is meant to be lightweight.
-  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party, monster_data FROM npc_sheets ORDER BY name')
-    .map(r => ({
-      npcId: r.npc_id, name: r.name, type: r.type, image: r.image,
-      location: r.location || '', premises: r.premises || '', inParty: !!r.in_party,
-      size: (safeJson(r.monster_data, {}) || {}).size || ''
-    }));
+  // `senses` rides along for the same reason as size: the map tool needs it for
+  // every token at once (night vision is computed per token, per cell), and one
+  // list request beats a fetch per sheet. Characters keep theirs in char_data,
+  // monsters in monster_data.
+  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party, monster_data, char_data FROM npc_sheets ORDER BY name')
+    .map(r => {
+      const md = safeJson(r.monster_data, {}) || {};
+      const cd = safeJson(r.char_data, {}) || {};
+      return {
+        npcId: r.npc_id, name: r.name, type: r.type, image: r.image,
+        location: r.location || '', premises: r.premises || '', inParty: !!r.in_party,
+        size: md.size || '',
+        senses: String(md.senses || cd.senses || '').slice(0, 200)
+      };
+    });
 }
 
 // Merge NPC sheets that have a location into the town content so they appear in the map tool.
@@ -2483,6 +2492,46 @@ app.post('/api/town/:town', dmOnly, (req, res) => {
 // Remember which map the DM has open, so the link opens on the map in play.
 // Kept as its own tiny endpoint rather than riding the full state save: switching
 // maps is frequent, and this way it can't race with a larger in-flight save.
+// Delete one extra map from a town. mapIndex is 1-based: index 0 is the town's
+// own map and is never removable, only its image can be cleared.
+//
+// Everything attached to the map goes with it — house/location positions, tokens,
+// walls, lights, effects — because they are stored INSIDE the extraMaps entry.
+// The maps after it shift down by one, so any saved activeMap pointing past the
+// deleted entry has to be pulled back or the town would open on a missing map.
+app.post('/api/town/:town/delete-map', dmOnly, (req, res) => {
+  const town = slug(req.params.town || '');
+  const mapIndex = parseInt((req.body && req.body.mapIndex), 10);
+  if (!town) return res.status(400).json({ error: 'town required' });
+  if (!Number.isFinite(mapIndex) || mapIndex < 1) {
+    return res.status(400).json({ error: 'mapIndex must be 1 or higher (0 is the town map)' });
+  }
+
+  const content = loadTownContent(town);
+  if (!content || !Array.isArray(content.extraMaps) || !content.extraMaps[mapIndex - 1]) {
+    return res.status(404).json({ error: 'no such map' });
+  }
+
+  const removed = content.extraMaps[mapIndex - 1];
+  content.extraMaps.splice(mapIndex - 1, 1);
+  saveTownContent(town, content);
+
+  // Keep the remembered map valid: deleting the open map falls back to the town
+  // map, and anything after it shifts down to stay pointing at the same map.
+  const state = loadTown(town);
+  let active = parseInt(state.activeMap, 10) || 0;
+  if (active === mapIndex) active = 0;
+  else if (active > mapIndex) active -= 1;
+  if (active !== (parseInt(state.activeMap, 10) || 0)) {
+    state.activeMap = active;
+    saveTown(town, state);
+  }
+
+  broadcastEverywhere({ type: 'mapDeleted', town, mapIndex, activeMap: active,
+                        label: String(removed.label || '') });
+  res.json({ ok: true, activeMap: active, remaining: content.extraMaps.length });
+});
+
 app.post('/api/town/:town/active-map', dmOnly, (req, res) => {
   const town = slug(req.params.town);
   if (!town) return res.status(400).json({ error: 'Invalid town name' });
@@ -2978,7 +3027,7 @@ app.get('/api/npc-sheets', (req, res) => {
   const myId = (p && p.character_id) ? slug(p.character_id) : '';
   const sheets = all
     .filter(s => s.inParty || slug(s.npcId) === myId)
-    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: slug(s.npcId) === myId }));
+    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: slug(s.npcId) === myId, senses: s.senses || '' }));
   res.json({ isDM: false, sheets, myCharacterId: myId });
 });
 
@@ -4283,18 +4332,226 @@ app.post('/api/tokens/move', dmOrPlayer, (req, res) => {
   }
   const tokens = Array.isArray(locPos['__tokens__']) ? locPos['__tokens__'] : (locPos['__tokens__'] = []);
   let inst = tokens.find(t => t.poolId === poolId);
+  // `hidden` marks a token the players should not see at all. Only the DM may set
+  // it, and it is left untouched by a plain move so dragging a hidden token does
+  // not silently reveal it.
+  const hidden = (b.hidden === undefined) ? undefined : !!b.hidden;
   if (!inst) { inst = { poolId, q, r, sizeHexes: sizeHexes || 1 }; tokens.push(inst); }
   else { inst.q = q; inst.r = r; if (sizeHexes !== undefined) inst.sizeHexes = sizeHexes; }
+  if (hidden !== undefined) {
+    if (!isDM(req)) return res.status(403).json({ error: 'only the DM can hide a token' });
+    inst.hidden = hidden;
+  }
   saver();
 
   // Broadcast a lightweight move event to every tool watching this town.
-  broadcastEverywhere({ type: 'tokenMove', town, mapIndex, poolId, q, r, sizeHexes: inst.sizeHexes });
+  broadcastEverywhere({ type: 'tokenMove', town, mapIndex, poolId, q, r, sizeHexes: inst.sizeHexes, hidden: !!inst.hidden });
   res.json({ ok: true });
 });
 
 
 // Assign a player to control this character. One player per character: the character
 // is first cleared from any other player, then set on this one. DM only.
+//  AREA EFFECTS ON COMBAT MAPS 
+// A spell/hazard area drawn over a map: cone, line, or a painted set of hex cells.
+// Stored per map in locPositions['__effects__'], the same place tokens live, so an
+// effect follows its map and survives a reload. Shape is stored in HEX COORDINATES
+// (origin cell + target cell), never in pixels — the client redraws from the hex
+// grid, so effects stay put when the window resizes or the map is zoomed.
+//
+// DM only: these are the DM's battlefield annotations. Players see them via SSE.
+function sanitizeEffect(e) {
+  const KINDS  = ['cone', 'line', 'cells'];
+  const STYLES = ['fire', 'poison', 'acid', 'darkness', 'magic', 'water', 'custom'];
+  const kind  = KINDS.includes(String(e.kind)) ? String(e.kind) : 'cone';
+  const style = STYLES.includes(String(e.style)) ? String(e.style) : 'fire';
+  // A custom effect carries its own colour. #rgb or #rrggbb only — this string is
+  // written straight into a style attribute, so anything else is rejected rather
+  // than escaped, and a bad value falls back to a safe default.
+  const rawCol = String(e.color || '#c86ef0');
+  const color  = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(rawCol) ? rawCol : '#c86ef0';
+  const cell = c => ({
+    q: Math.max(-999, Math.min(999, parseInt(c && c.q, 10) || 0)),
+    r: Math.max(-999, Math.min(999, parseInt(c && c.r, 10) || 0))
+  });
+  const out = {
+    id:    String(e.id || '').slice(0, 60),
+    kind, style, color,
+    origin: cell(e.origin),
+    target: cell(e.target),
+    width:  Math.max(1, Math.min(20, parseInt(e.width, 10) || 1)),
+    label:  String(e.label || '').slice(0, 60),
+    // Author tag, so a player's Undo/Clear can be scoped to their own shapes.
+    by:     String(e.by || 'dm').slice(0, 60)
+  };
+  // 'cells' carries an explicit painted list; cap it so one effect can't bloat the row.
+  if (kind === 'cells') out.cells = (Array.isArray(e.cells) ? e.cells : []).slice(0, 400).map(cell);
+  return out;
+}
+
+// Resolve a town+mapIndex to its locPositions object plus a saver, exactly as
+// /api/tokens/move does. Returns null when the map doesn't exist.
+function mapLocPositions(town, mapIndex) {
+  if (mapIndex === 0) {
+    const state = loadTown(town);
+    const locPos = state.locPositions || (state.locPositions = {});
+    return { locPos, save: () => { state.locPositions = locPos; saveTown(town, state); } };
+  }
+  const content = loadTownContent(town);
+  if (!content || !Array.isArray(content.extraMaps) || !content.extraMaps[mapIndex - 1]) return null;
+  const em = content.extraMaps[mapIndex - 1];
+  em.locPositions = em.locPositions || {};
+  return { locPos: em.locPositions, save: () => saveTownContent(town, content) };
+}
+
+// Replace the whole effect list for one map. The client owns add/edit/remove and
+// posts the result, matching how the token pool is saved.
+// Players may draw effects too: marking a fireball or a wall of water is part of
+// describing your own turn, and the DM can clear anything with Clear all. Walls,
+// lights and tokens stay DM-only — those are map construction, not annotation.
+app.post('/api/map-effects', dmOrPlayer, (req, res) => {
+  const b = req.body || {};
+  const town     = slug(b.town || '');
+  const mapIndex = parseInt(b.mapIndex, 10) || 0;
+  if (!town) return res.status(400).json({ error: 'town required' });
+
+  const target = mapLocPositions(town, mapIndex);
+  if (!target) return res.status(404).json({ error: 'no such map' });
+
+  const effects = (Array.isArray(b.effects) ? b.effects : [])
+    .slice(0, 60).map(sanitizeEffect).filter(e => e.id);
+  target.locPos['__effects__'] = effects;
+  target.save();
+
+  broadcastEverywhere({ type: 'mapEffects', town, mapIndex, effects });
+  res.json({ ok: true, effects });
+});
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VISION: WALLS AND LIGHT SOURCES
+// Two more per-map layers, stored beside tokens and effects in locPositions:
+//
+//   __walls__  = { points: [{id,q,r}], links: [[idA,idB], ...] }
+//       Numbered points the DM drops on the map, joined by straight segments.
+//       A segment blocks line of sight: a token on one side cannot see past it.
+//       Points are stored in HEX COORDS so walls survive zoom and resize, like
+//       everything else on this map.
+//
+//   __lights__ = [{ id, q, r, radius, intensity, color, custom }]
+//       radius is in HEX LAYERS (rings out from the source cell), matching how a
+//       DM actually measures on the grid. color is 'fire' | 'white' | 'custom',
+//       and `custom` carries the hex chosen from the palette.
+//
+// DM only — these are the DM's map construction. Broadcast so open tools follow.
+// ─────────────────────────────────────────────────────────────────────────────
+function sanitizeWalls(w) {
+  // Points are stored as a PERCENT of the map image (x,y), not hex cells: walls
+  // trace doorways and pillars drawn on the art, which rarely line up with the
+  // grid. Percent also survives zoom and resize, exactly like house markers.
+  // Older rows carry q/r hex coords; those are kept so an existing wall still
+  // loads, and the client converts them on first render.
+  const num = (v, lo, hi, dflt) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+  };
+  const cell = c => {
+    const out = { id: Math.max(1, Math.min(9999, parseInt(c && c.id, 10) || 1)) };
+    if (c && c.x !== undefined && c.y !== undefined) {
+      out.x = num(c.x, 0, 100, 0);
+      out.y = num(c.y, 0, 100, 0);
+    } else {
+      // legacy hex point — preserved verbatim, converted client-side
+      out.q = Math.max(-999, Math.min(999, parseInt(c && c.q, 10) || 0));
+      out.r = Math.max(-999, Math.min(999, parseInt(c && c.r, 10) || 0));
+    }
+    return out;
+  };
+  const points = (Array.isArray(w && w.points) ? w.points : []).slice(0, 400).map(cell);
+  const valid = new Set(points.map(p => p.id));
+  // Keep only links whose BOTH endpoints still exist, and store each undirected
+  // pair once (low,high) so a link can't be duplicated by connecting it twice.
+  const seen = new Set();
+  const links = [];
+  (Array.isArray(w && w.links) ? w.links : []).slice(0, 2000).forEach(l => {
+    const a = parseInt(l && l[0], 10), b = parseInt(l && l[1], 10);
+    if (!valid.has(a) || !valid.has(b) || a === b) return;
+    const key = Math.min(a, b) + ':' + Math.max(a, b);
+    if (seen.has(key)) return;
+    seen.add(key);
+    links.push([Math.min(a, b), Math.max(a, b)]);
+  });
+  return { points, links };
+}
+
+function sanitizeLight(l) {
+  const COLORS = ['fire', 'white', 'custom'];
+  const color = COLORS.includes(String(l && l.color)) ? String(l.color) : 'fire';
+  // #rgb or #rrggbb only — this string goes straight into a style attribute.
+  const raw = String((l && l.custom) || '#ffb347');
+  const custom = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw) ? raw : '#ffb347';
+  return {
+    id:        String((l && l.id) || '').slice(0, 60),
+    q:         Math.max(-999, Math.min(999, parseInt(l && l.q, 10) || 0)),
+    r:         Math.max(-999, Math.min(999, parseInt(l && l.r, 10) || 0)),
+    radius:    Math.max(1, Math.min(40, parseInt(l && l.radius, 10) || 4)),
+    intensity: Math.max(0.1, Math.min(1, parseFloat(l && l.intensity) || 0.8)),
+    color, custom,
+    label:     String((l && l.label) || '').slice(0, 40)
+  };
+}
+
+// Replace this map's wall graph. The client owns add/remove and posts the result.
+app.post('/api/map-walls', dmOnly, (req, res) => {
+  const b = req.body || {};
+  const town     = slug(b.town || '');
+  const mapIndex = parseInt(b.mapIndex, 10) || 0;
+  if (!town) return res.status(400).json({ error: 'town required' });
+  const target = mapLocPositions(town, mapIndex);
+  if (!target) return res.status(404).json({ error: 'no such map' });
+
+  const walls = sanitizeWalls(b.walls);
+  target.locPos['__walls__'] = walls;
+  target.save();
+  broadcastEverywhere({ type: 'mapWalls', town, mapIndex, walls });
+  res.json({ ok: true, walls });
+});
+
+// Day / night for one map. Stored beside the walls and lights it affects, so a
+// map remembers whether it is fought in daylight or in the dark.
+app.post('/api/map-night', dmOnly, (req, res) => {
+  const b = req.body || {};
+  const town     = slug(b.town || '');
+  const mapIndex = parseInt(b.mapIndex, 10) || 0;
+  if (!town) return res.status(400).json({ error: 'town required' });
+  const target = mapLocPositions(town, mapIndex);
+  if (!target) return res.status(404).json({ error: 'no such map' });
+
+  const night = !!b.night;
+  target.locPos['__night__'] = night;
+  target.save();
+  broadcastEverywhere({ type: 'mapNight', town, mapIndex, night });
+  res.json({ ok: true, night });
+});
+
+// Replace this map's light sources.
+app.post('/api/map-lights', dmOnly, (req, res) => {
+  const b = req.body || {};
+  const town     = slug(b.town || '');
+  const mapIndex = parseInt(b.mapIndex, 10) || 0;
+  if (!town) return res.status(400).json({ error: 'town required' });
+  const target = mapLocPositions(town, mapIndex);
+  if (!target) return res.status(404).json({ error: 'no such map' });
+
+  const lights = (Array.isArray(b.lights) ? b.lights : [])
+    .slice(0, 120).map(sanitizeLight).filter(l => l.id);
+  target.locPos['__lights__'] = lights;
+  target.save();
+  broadcastEverywhere({ type: 'mapLights', town, mapIndex, lights });
+  res.json({ ok: true, lights });
+});
+
+
 app.post('/api/npc-sheet/:id/assign', dmOnly, (req, res) => {
   const npcId = slug(req.params.id);
   const pid   = String((req.body && req.body.pid) || '');
