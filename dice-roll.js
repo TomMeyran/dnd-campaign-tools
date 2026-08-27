@@ -218,6 +218,35 @@
   // ── the docked log panel ───────────────────────────────────────────────────
   var listEl = null, panelEl = null;
 
+  // A target-shaped button on any entry carrying map coordinates. The SVG is inline
+  // rather than an emoji so the rings can carry the same red / yellow / gold as the
+  // marker drawn on the map — the button and the hex read as the same thing.
+  var PING_SVG =
+    '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="9.5" fill="none" stroke="#e03a2f" stroke-width="2.4"/>' +
+      '<circle cx="12" cy="12" r="5.5" fill="none" stroke="#ffd24a" stroke-width="2.2"/>' +
+      '<circle cx="12" cy="12" r="2"   fill="#ffb000"/>' +
+    '</svg>';
+
+  function pingBtn(e) {
+    if (!e.ping) return '';
+    return '<button type="button" class="dr-e-ping" data-ping="' + escapeHtml(e.ping) +
+           '" title="Pan the map to this spot">' + PING_SVG + '<span>show me</span></button>';
+  }
+
+  // Clicking any ping button asks the host tool to go there. Delegated, so buttons
+  // added by later entries work without rewiring. The map tool provides the handler;
+  // in a tool with no map (the NPC sheet) nothing is registered and the click is
+  // simply ignored rather than erroring.
+  var _pingHandler = null;
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest && ev.target.closest('.dr-e-ping');
+    if (!b) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (_pingHandler) _pingHandler(b.dataset.ping);
+  });
+
   function renderEntry(e, prepend) {
     if (!listEl) return;
     if (document.getElementById('dr-entry-' + e.id)) return; // dedupe echoes
@@ -233,7 +262,7 @@
       '<div class="dr-e-action">' + escapeHtml(e.action || '') +
       (e.mode && e.mode !== 'normal' ? ' <span class="dr-e-mode">(' + (e.mode === 'adv' ? 'adv' : 'dis') + ')</span>' : '') +
       '</div>' +
-      '<div class="dr-e-detail">' + escapeHtml(e.detail || '') + '</div>' + extra;
+      '<div class="dr-e-detail">' + escapeHtml(e.detail || '') + '</div>' + extra + pingBtn(e);
     // Newest always sits on top: live rolls prepend, and history is iterated oldest→newest
     // and prepended too, so the final order is newest-first either way.
     listEl.insertBefore(item, listEl.firstChild);
@@ -256,6 +285,21 @@
       '<button id="dr-handle" title="Show / hide dice log">🎲<span>ROLLS</span></button>' +
       '<div class="dr-panel-inner">' +
       '  <div class="dr-panel-head"><span>Dice Log</span><button id="dr-clear" title="Clear (local view)">clear</button></div>' +
+      // Dice demon: type any expression and roll it. The parser behind every other
+      // button in the app already handles arbitrary sides and modifiers, so this is
+      // a way IN to it rather than new dice logic — 1d7 and 5d19+4 work because
+      // rollExpression never assumed real-world dice.
+      '  <div class="dr-demon">' +
+      '    <div class="dr-demon-head">🜁 dice demon</div>' +
+      // What the roll is FOR. Optional — a bare expression is a perfectly good
+      // entry — but it turns "5d19+4" in the log into "Summoning the demon".
+      '    <input id="dr-demon-say" type="text" placeholder="dice declaration (optional)" autocomplete="off" maxlength="60">' +
+      '    <div class="dr-demon-row">' +
+      '      <input id="dr-demon-in" type="text" placeholder="1d7, 5d19+4, 8d9-4" autocomplete="off" spellcheck="false">' +
+      '      <button id="dr-demon-go" type="button" title="Roll it">roll</button>' +
+      '    </div>' +
+      '    <div class="dr-demon-note" id="dr-demon-note"></div>' +
+      '  </div>' +
       '  <div class="dr-list" id="dr-list"></div>' +
       // The panel holds the recent tail; the DB keeps the full retention window.
       '  <button id="dr-older" title="Load the rest of the saved history">↑ older rolls</button>' +
@@ -265,6 +309,52 @@
     document.getElementById('dr-handle').addEventListener('click', function () {
       panelEl.classList.toggle('dr-collapsed');
     });
+    // ── dice demon ──
+    // Rolls whatever is typed and posts it like any other roll, so it lands in the
+    // shared log under the player's own name and everyone at the table sees it.
+    var demonIn   = document.getElementById('dr-demon-in');
+    var demonSay  = document.getElementById('dr-demon-say');
+    var demonGo   = document.getElementById('dr-demon-go');
+    var demonNote = document.getElementById('dr-demon-note');
+
+    function demonRoll() {
+      var raw = (demonIn.value || '').trim();
+      if (!raw) { demonNote.textContent = 'type something like 2d6+3'; return; }
+      var res = rollExpression(raw);
+      if (!res) {
+        // Say what was wrong rather than failing silently — a typo in an expression
+        // is the most likely reason nothing happened.
+        demonNote.textContent = "couldn't read “" + raw + '” — try 1d7 or 5d19+4';
+        demonIn.classList.add('dr-demon-bad');
+        setTimeout(function () { demonIn.classList.remove('dr-demon-bad'); }, 700);
+        return;
+      }
+      demonNote.textContent = '';
+      // The declaration becomes the entry's title, with the expression kept alongside
+      // so the log still shows what was actually rolled. Unnamed rolls just show the
+      // expression, which is what a bare "2d6+3" should look like.
+      var say = (demonSay.value || '').trim();
+      // who is filled in by emit() from the current actor, so the entry reads as
+      // that player's roll wherever it appears.
+      emit({
+        action: say ? (say + ' — ' + raw) : raw,
+        total: res.total, detail: res.detail, extra: null
+      });
+      demonIn.select();          // ready to roll the same thing again
+    }
+
+    demonGo.addEventListener('click', demonRoll);
+    demonIn.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); demonRoll(); }
+    });
+    // Enter in the declaration rolls too, so you can type a name and fire without
+    // reaching for the mouse.
+    demonSay.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); demonRoll(); }
+    });
+    // Clear the complaint as soon as the expression is edited.
+    demonIn.addEventListener('input', function () { demonNote.textContent = ''; });
+
     document.getElementById('dr-clear').addEventListener('click', function () {
       if (listEl) listEl.innerHTML = '';
       var ob = document.getElementById('dr-older');
@@ -385,6 +475,44 @@
     '.dr-e-mode{color:#8a7a50;font-style:italic}',
     '.dr-e-detail{font-family:Consolas,monospace;font-size:.62rem;color:#7f7050;margin-top:2px;word-break:break-word}',
     '.dr-e-extra{font-size:.66rem;color:#9a8a5a;font-style:italic;margin-top:2px}',
+    // ── dice demon ──
+    // Sits between the panel header and the log, so it is the first thing under
+    // the title and never scrolls away with the entries.
+    '.dr-demon{padding:7px 9px;border-bottom:1px solid #3a2a10;background:#171008;' +
+      'display:flex;flex-direction:column;gap:5px;flex:none}',
+    '.dr-demon-head{font-family:Cinzel,serif;font-size:.6rem;letter-spacing:.09em;' +
+      'text-transform:uppercase;color:#c8922a}',
+    '.dr-demon-row{display:flex;gap:5px}',
+    '.dr-demon input{flex:1;min-width:0;background:#0e0a04;border:1px solid #4a3410;' +
+      'border-radius:3px;color:#f0e2b8;font-family:Cinzel,serif;font-size:.66rem;' +
+      'padding:3px 6px;outline:none}',
+    '.dr-demon input:focus{border-color:#c8922a}',
+    '.dr-demon input::placeholder{color:#7a6a4a;font-style:italic}',
+    '#dr-demon-go{flex:none;background:#2a1e0c;border:1px solid #6a4a10;border-radius:3px;' +
+      'color:#e8c96a;font-family:Cinzel,serif;font-size:.62rem;letter-spacing:.05em;' +
+      'padding:3px 12px;cursor:pointer}',
+    '#dr-demon-go:hover{background:#3a2a10;color:#fff;border-color:#c8922a}',
+    // A rejected expression flashes red rather than failing silently.
+    '.dr-demon input.dr-demon-bad{border-color:#a03030;background:#2a1010}',
+    '.dr-demon-note{font-size:.6rem;color:#c07a5a;font-style:italic;min-height:0}',
+    // ── map ping ──
+    '.dr-e-ping{display:inline-flex;align-items:center;gap:5px;margin-top:4px;padding:2px 8px;' +
+      'background:#2a1e0c;border:1px solid #6a4a10;border-radius:3px;color:#e8c96a;' +
+      'font-family:Cinzel,serif;font-size:.6rem;letter-spacing:.04em;cursor:pointer}',
+    '.dr-e-ping:hover{background:#3a2a10;color:#fff;border-color:#c8922a}',
+    '.dr-e-ping svg{flex:none}',
+    // Corner toasts: fixed, above everything, and click-through except the buttons
+    // themselves so a ping never blocks the map underneath it.
+    '#dr-ping-toasts{position:fixed;right:14px;bottom:14px;z-index:9000;display:flex;' +
+      'flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}',
+    '.dr-ping-toast{pointer-events:auto;display:flex;align-items:center;gap:9px;' +
+      'padding:7px 11px;background:rgba(20,14,6,.96);border:1px solid #c8922a;' +
+      'border-left:3px solid #e03a2f;border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.5);' +
+      'animation:drPingIn .22s ease-out}',
+    '.dr-ping-toast .dr-ping-who{font-family:Cinzel,serif;font-size:.72rem;color:#ffd98a}',
+    '.dr-ping-toast .dr-e-ping{margin-top:0}',
+    '.dr-ping-toast.dr-ping-out{opacity:0;transform:translateX(12px);transition:opacity .4s ease,transform .4s ease}',
+    '@keyframes drPingIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}',
     // trigger + mode colours
     '.dr-trigger{cursor:url(\'/art/link.cur\'), pointer;border-radius:3px;transition:background .1s,color .1s;position:relative}',
     '.dr-trigger:hover{background:rgba(212,160,23,.18);box-shadow:0 0 0 1px rgba(212,160,23,.4)}',
@@ -397,13 +525,42 @@
     '.dr-mode-opt-hidden{color:#7fa0c0}',
     // small round "use" buttons the host tools reuse
     '.dr-use-btn{background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:3px;font-size:.62rem;letter-spacing:.04em;padding:2px 8px;cursor:url(\'/art/link.cur\'), pointer;font-family:Cinzel,serif}',
-    '.dr-use-btn:hover{background:#3a2a10;color:#fff}'
+    '.dr-use-btn:hover{background:#3a2a10;color:#fff}',
+    // ── user-input damage button (character sheet's attack hub) ──
+    // Markup, behaviour and animation live in sword-button.js, shared with the
+    // docked attacks panel. Only the padding is set here.
+    '.hub-udmg{padding:2px 7px}',
+    (window.SwordButton ? window.SwordButton.css('hub-udmg', { height: 14, boxWidth: 62 }) : '')
   ].join('\n');
 
   // public API
   window.DiceRoll = {
     trigger: trigger,
     emit: emit,
+    // The map tool registers what "pan to this ping" means; tools without a map
+    // register nothing and the buttons stay inert.
+    onPing: function (fn) { _pingHandler = fn; },
+    // A corner toast announcing someone's ping, with the same button. Shown for
+    // `ms` and then removed. Separate from the roll panel so it is seen even when
+    // the panel is closed — which is the point of a ping.
+    pingToast: function (who, ping, ms) {
+      var host = document.getElementById('dr-ping-toasts');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'dr-ping-toasts';
+        document.body.appendChild(host);
+      }
+      var t = document.createElement('div');
+      t.className = 'dr-ping-toast';
+      t.innerHTML = '<span class="dr-ping-who">Ping by ' + escapeHtml(who || 'someone') + '</span>' +
+                    '<button type="button" class="dr-e-ping" data-ping="' + escapeHtml(ping || '') +
+                    '" title="Pan the map to this spot">' + PING_SVG + '<span>show me</span></button>';
+      host.appendChild(t);
+      // Fade, then remove — the element must go, or the corner slowly fills with
+      // invisible toasts that still capture clicks.
+      setTimeout(function () { t.classList.add('dr-ping-out'); }, (ms || 5000) - 400);
+      setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, ms || 5000);
+    },
     d20Check: d20Check,
     rollExpression: rollExpression,
     fmtMod: fmtMod,

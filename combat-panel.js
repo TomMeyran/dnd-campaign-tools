@@ -135,13 +135,43 @@
   }
 
   // Pull the combat-relevant bits out of a full sheet (DM view returns everything).
+  // The DM edits anyone's HP; a player edits only their own character's. Matches the
+  // server's dmOrOwner rule on /api/combat/combatant/:id, so the UI never offers an
+  // edit the server would refuse.
+  function canEditHp(c) {
+    if (!c || c.isGroup) return false;
+    return IS_DM || (!!MY_ID && slug(c.npcId) === slug(MY_ID));
+  }
+
+  // Write a new current HP: to the combat entry (so every open panel updates), and to
+  // the creature's own sheet (so the number survives leaving combat and shows on the
+  // monster/character sheet). The two directions are symmetrical — the NPC tool posts
+  // the same way when HP is edited on the sheet.
+  function setCombatantHp(c, n) {
+    c.hp = n;                          // optimistic, so the row updates immediately
+    render();
+    fetch('/api/combat/combatant/' + encodeURIComponent(c.npcId), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hp: n })
+    }).catch(() => {});
+    fetch('/api/npc-sheet/' + encodeURIComponent(c.npcId) + '/hp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hpCurrent: n })
+    }).catch(() => {});
+  }
+
   function sheetCombatInfo(sheet) {
     var isMonster = sheet.type === 'monster';
     var md = sheet.monsterData || {}, cd = sheet.charData || {};
     if (isMonster) {
-      var hp = parseHp(md.hp);
+      // Max comes from the stat block's "Hit Points"; current is tracked separately on
+      // the monster sheet so damage survives leaving and rejoining combat. A blank
+      // current means undamaged.
+      var hpMax = parseHp(md.hp);
+      var hpCur = parseHp(md.hpCurrent);
+      var hp = (hpCur === null) ? hpMax : hpCur;
       return {
-        hp: hp, hpMax: hp, isPlayer: false, initMod: abilityMod(md.ms_dex),
+        hp: hp, hpMax: hpMax, isPlayer: false, initMod: abilityMod(md.ms_dex),
         attacks: (md.actions || []).map(function (a) {
           return { name: a.name || 'Attack', toHit: a.toHit, damage: a.damage, damageType: a.damageType,
                    range: a.range, rangeKind: a.rangeKind, rangeAssumed: a.rangeAssumed,
@@ -585,15 +615,45 @@
       if (conds) nameWrap.appendChild(conds);
       row.appendChild(nameWrap);
 
-      const hpEl = document.createElement('span');
-      hpEl.className = 'cp-hp' + (dead ? ' cp-hp-zero' : '');
+      // A pack shows its total and stays read-only — members are edited in the group
+      // table. A single combatant gets an editable current-HP box that writes back to
+      // the creature's sheet, so damage entered here shows on the monster sheet and
+      // damage entered there shows here.
       if (grp) {
+        const hpEl = document.createElement('span');
+        hpEl.className = 'cp-hp' + (dead ? ' cp-hp-zero' : '');
         hpEl.textContent = grp.hpMax ? (grp.hp + '/' + grp.hpMax) : '';
         hpEl.title = 'Total HP across the pack';
+        row.appendChild(hpEl);
+      } else if (canEditHp(c)) {
+        const wrap = document.createElement('span');
+        wrap.className = 'cp-hp cp-hp-edit' + (dead ? ' cp-hp-zero' : '');
+        const inp = document.createElement('input');
+        inp.className = 'cp-hp-in'; inp.type = 'text'; inp.inputMode = 'numeric';
+        inp.value = (c.hp === null || c.hp === undefined) ? '' : String(c.hp);
+        inp.title = 'Current HP — edit to apply damage or healing';
+        inp.addEventListener('click', ev => ev.stopPropagation());   // don't select the row
+        const commit = () => {
+          const raw = inp.value.trim();
+          const n = raw === '' ? null : (parseInt(raw, 10));
+          if (raw !== '' && !Number.isFinite(n)) { inp.value = c.hp == null ? '' : String(c.hp); return; }
+          if (n === c.hp) return;
+          setCombatantHp(c, n);
+        };
+        inp.addEventListener('change', commit);
+        inp.addEventListener('keydown', ev => {
+          if (ev.key === 'Enter')  { ev.preventDefault(); inp.blur(); }
+          if (ev.key === 'Escape') { ev.preventDefault(); inp.value = c.hp == null ? '' : String(c.hp); inp.blur(); }
+        });
+        wrap.appendChild(inp);
+        if (c.hpMax) { const m = document.createElement('span'); m.className = 'cp-hp-max'; m.textContent = '/' + c.hpMax; wrap.appendChild(m); }
+        row.appendChild(wrap);
       } else {
+        const hpEl = document.createElement('span');
+        hpEl.className = 'cp-hp' + (dead ? ' cp-hp-zero' : '');
         hpEl.textContent = (c.hp === null || c.hp === undefined) ? '' : (dead ? '✖ 0' : c.hp + (c.hpMax ? '/' + c.hpMax : ''));
+        row.appendChild(hpEl);
       }
-      row.appendChild(hpEl);
 
       if (IS_DM) {
         // Token marker: a small hex with a T in it. Filled when this creature already has
@@ -851,12 +911,23 @@
       entries.filter(e => !topSet.has(e.i)).forEach(e => rest.push(e.a));
     });
 
+    // Last-resort recovery of a to-hit bonus from the action's own text. A combat
+    // entry is a SNAPSHOT taken when the creature joined the fight: an entry saved
+    // before the tool learned to fill in `bonus` keeps an empty one for the whole
+    // encounter, so the card showed damage but no attack-roll button even though
+    // the stat block plainly reads "+3 to hit". The text rides along in `notes`,
+    // so parse it rather than leave the DM without a button.
+    const hitFromText = t => {
+      const m = /([+-]\s*\d+)\s*to\s*h\s*i\s*t/i.exec(String(t || ''));
+      return m ? m[1].replace(/\s+/g, '') : '';
+    };
+
     const addCard = a0 => {
       // Attacks arrive from two places: the combat tracker (the NPC tool writes the
       // attack bonus as `bonus`) and sheet lookups (which write `toHit`). Normalise
       // once here so everything below can read one name.
       const a = Object.assign({}, a0, {
-        bonus: a0.bonus || a0.toHit,
+        bonus: a0.bonus || a0.toHit || hitFromText(a0.notes || a0.text || a0.desc),
         dmgType: a0.dmgType || a0.damageType,
       });
       const card = document.createElement('div');
@@ -877,6 +948,15 @@
             (a.rangeAssumed ? ' (assumed — the source gave none)' : '');
         if (a.rangeAssumed) rg.classList.add('cp-atk-range-guess');
         nameEl.appendChild(rg);
+      }
+      // A weapon's special trait. The penalty or bonus is already inside a.bonus, so
+      // this is purely so a -1 sling does not look like a mistake mid-fight.
+      if (a.trait) {
+        const tr = document.createElement('span');
+        tr.className = 'cp-atk-trait';
+        tr.textContent = a.trait;
+        tr.title = 'Special: ' + a.trait + ' — already included in the attack bonus';
+        nameEl.appendChild(tr);
       }
       card.appendChild(nameEl);
       const btns = document.createElement('div'); btns.className = 'cp-atk-btns';
@@ -926,6 +1006,24 @@
         const b = document.createElement('button'); b.className = 'cp-use'; b.textContent = a.damage + (a.dmgType ? ' ' + a.dmgType : ''); b.title = 'Roll damage';
         b.addEventListener('click', () => { if (tracked === 'dmg') recordAtkUse(npcId, a); const r = rollExpression(a.damage); if (r) emitRoll(who, a.name + ' — damage', r.total, r.detail, a.dmgType || null); });
         btns.appendChild(b);
+      }
+      // ── user-input damage ──────────────────────────────────────────────────
+      // Some weapons deal damage that only the moment decides. This button starts as
+      // a lone sword; clicking it slides the sword aside and opens a box for a number
+      // or an XdY+Z expression. Clicking the sword again rolls what was typed and
+      // collapses. Clicking it empty crosses the swords and flashes red instead.
+      if (a.userDamage && window.SwordButton) {
+        btns.appendChild(window.SwordButton.create({
+          prefix: 'cp-udmg',
+          className: 'cp-use',
+          onRoll: raw => {
+            const r = rollExpression(raw);
+            if (!r) return false;                 // unparseable → the error animation
+            if (tracked === 'dmg') recordAtkUse(npcId, a);
+            emitRoll(who, a.name + ' — damage', r.total, r.detail, a.dmgType || null);
+            return true;
+          }
+        }));
       }
       if (a.heal) {
         const b = document.createElement('button'); b.className = 'cp-use'; b.textContent = '♥ ' + a.heal; b.title = 'Roll healing';
@@ -1055,7 +1153,14 @@
     '.cp-handle-init{background:#2a1408;color:#f0c86a}.cp-handle-atk{background:#3a1410;color:#f0b46a}',
     '.cp-handle span{writing-mode:vertical-rl;text-orientation:upright;font-size:9px;letter-spacing:2px}',
     '.cp-handle-init span{color:#c8a052}.cp-handle-atk span{color:#c88a52}',
-    '.cp-inner{width:268px;max-height:62vh;background:#140f06;border:1px solid #4a3410;border-right:none;border-radius:6px 0 0 6px;display:flex;flex-direction:column;box-shadow:-4px 0 24px rgba(0,0,0,.5)}',
+    // The panels are anchored from the BOTTOM (attacks at 136px, initiative at 256px)
+    // and grow upward, so a flat 62vh let a tall list run off the top of the screen:
+    // 62vh + 256px is taller than the viewport on anything under ~670px. Each panel's
+    // ceiling now subtracts its own offset plus a 16px margin, so it can never reach
+    // the top edge — and .cp-list inside already scrolls once that ceiling is hit.
+    '.cp-inner{width:268px;max-height:calc(100vh - 32px);background:#140f06;border:1px solid #4a3410;border-right:none;border-radius:6px 0 0 6px;display:flex;flex-direction:column;box-shadow:-4px 0 24px rgba(0,0,0,.5)}',
+    '#cp-atk-panel .cp-inner{max-height:calc(100vh - 136px - 16px)}',
+    '#cp-init-panel .cp-inner{max-height:calc(100vh - 256px - 16px)}',
     '#cp-atk-panel .cp-inner{border-color:#4a2a1a;background:#17100a}',
     '.cp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#0e0a04;color:#f0c86a;font-family:Cinzel,serif;font-size:.8rem;letter-spacing:.05em;border-bottom:1px solid #4a3410}',
     '#cp-atk-panel .cp-head{color:#f0b46a;border-color:#4a2a1a}',
@@ -1096,6 +1201,14 @@
     '.cp-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8d9b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.cp-row.cp-active .cp-name{color:#fff6d8}',
     '.cp-hp{font-size:.66rem;color:#9a8a5a;font-variant-numeric:tabular-nums;white-space:nowrap}.cp-hp.cp-hp-zero{color:#d08070}',
+    // Editable current HP. Borderless until hovered or focused so the row still reads
+    // as a list rather than a form, but wide enough for three digits.
+    '.cp-hp-edit{display:inline-flex;align-items:center;gap:1px}',
+    '.cp-hp-in{width:32px;text-align:right;background:transparent;border:1px solid transparent;' +
+      'border-radius:2px;color:inherit;font:inherit;font-variant-numeric:tabular-nums;padding:0 2px}',
+    '.cp-hp-in:hover{border-color:#4a3410;background:#0e0a04}',
+    '.cp-hp-in:focus{outline:none;border-color:#c8922a;background:#0e0a04;color:#ffe08a}',
+    '.cp-hp-max{opacity:.75}',
     // Token marker. Hollow hex = no token on this map; filled = already placed.
     '.cp-token{background:none;border:none;padding:0 1px;line-height:0;color:#6a5a3a;cursor:url(\'/art/link.cur\'), pointer;opacity:.75}',
     '.cp-token:hover{opacity:1;color:#f0d68a}',
@@ -1125,6 +1238,9 @@
     '.cp-atk-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8c9a0;margin-bottom:4px;display:flex;align-items:center;gap:2px}',
     '.cp-atk-range{margin-left:6px;font-size:.6rem;color:#8a7a5a;font-weight:400;white-space:nowrap}',
     '.cp-atk-range.cp-atk-range-guess{opacity:.6;font-style:italic}',
+    // Special trait chip: italic and dimmer than the range, because it explains the
+    // bonus rather than adding a number the reader has to apply themselves.
+    '.cp-atk-trait{margin-left:6px;font-size:.6rem;color:#a08bbf;font-style:italic;font-weight:400}',
     '.cp-use.cp-use-long{background:#2a2416;border-color:#4a3a1a;color:#c8a870;font-size:.66rem}',
     '.cp-use.cp-use-long:hover{background:#3a3020;color:#f0d68a}',
     '.cp-atk-uses{margin-left:auto;font-family:Crimson Pro,serif;font-size:.62rem;color:#8a6a4a;flex-shrink:0}',
@@ -1133,6 +1249,11 @@
     '.cp-atk-btns{display:flex;flex-wrap:wrap;gap:4px}',
     '.cp-use{background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:3px;font-size:.62rem;letter-spacing:.04em;padding:2px 8px;cursor:url(\'/art/link.cur\'), pointer;font-family:Cinzel,serif}.cp-use:hover{background:#3a2a10;color:#fff}',
     '.cp-atk-save{font-size:.66rem;color:#9ab4e8;background:rgba(60,90,180,.14);border:1px solid rgba(90,130,210,.4);border-radius:8px;padding:1px 7px}',
+    // ── user-input damage button ──
+    // Markup, behaviour and animation all live in sword-button.js, shared with the
+    // character sheet's attack hub. Only the padding is set here.
+    '.cp-udmg{padding:2px 7px}',
+    (window.SwordButton ? window.SwordButton.css('cp-udmg', { height: 15, boxWidth: 62 }) : ''),
     // bloodied / dying tags
     '.cp-hptag{font-size:.52rem;text-transform:uppercase;letter-spacing:.06em;padding:1px 5px;border-radius:7px;font-family:Cinzel,serif;flex-shrink:0}',
     '.cp-tag-bloodied{background:rgba(180,30,30,.22);border:1px solid #b83030;color:#ff8a7a}',
