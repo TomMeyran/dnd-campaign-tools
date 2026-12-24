@@ -8,8 +8,10 @@
 //   window.CombatPanel.config = {
 //     isDM: <bool>,
 //     myCharacterId: '<npcId or "">',   // the player's own character (for the attacks panel)
-//     diceRoll: <optional DiceRoll module for the attacks panel's roll buttons>
+//     diceRoll: <the DiceRoll module; when left out, window.DiceRoll is used>
 //   }
+// The page must also load dice-roll.js: every attack and damage die in this file is rolled
+// by it, so a damage text, advantage and a critical hit mean here what they mean on the sheet.
 // The host feeds SSE 'combat' events by calling window.CombatPanel.ingest(state).
 (function () {
   'use strict';
@@ -18,9 +20,18 @@
   const cfg = (window.CombatPanel && window.CombatPanel.config) || {};
   const IS_DM = !!cfg.isDM;
   const MY_ID = cfg.myCharacterId || '';
-  const DR = cfg.diceRoll || window.DiceRoll || null;
+  // A player may control several sheets, and each one is equally theirs: they may
+  // edit its HP and see its numbers. MY_ID stays the FIRST (it is what the attacks
+  // panel shows by default); MY_IDS is the whole set.
+  const MY_IDS = (Array.isArray(cfg.myCharacterIds) && cfg.myCharacterIds.length)
+    ? cfg.myCharacterIds.map(x => slug(x))
+    : (MY_ID ? [slug(MY_ID)] : []);
+  const isMine = npcId => MY_IDS.includes(slug(npcId));
+  // The shared dice roller. Looked up when it is needed, not once: this file is added to the
+  // page after a fetch, and on a slow link it can run before dice-roll.js has.
+  const dice = () => cfg.diceRoll || window.DiceRoll || null;
   // Which docked panels this host wants: 'init', 'attacks', or 'both' (default).
-  // Atlas uses 'init'; the town map tool uses 'attacks'.
+  // The town map tool, the only host today, asks for 'both'.
   const PANELS = cfg.panels || 'both';
   const WANT_INIT = PANELS === 'both' || PANELS === 'init';
   const WANT_ATK  = PANELS === 'both' || PANELS === 'attacks';
@@ -67,7 +78,9 @@
       if (typeof m.hpMax === 'number') hpMax += m.hpMax;
     });
     return {
-      living: inPack.filter(m => !(m.hp !== null && m.hp !== undefined && m.hp <= 0)).length,
+      // Same as the row's dead flag: a member with no numbers still reports whether
+      // it is down, so the "x3 still standing" count works in a player's view.
+      living: inPack.filter(m => !((m.hp !== null && m.hp !== undefined && m.hp <= 0) || m.down)).length,
       total: inPack.length, hp, hpMax
     };
   }
@@ -104,9 +117,16 @@
         var added = 0;
         (d.sheets || []).filter(function (s) { return s.inParty; }).forEach(function (s) {
           if (state.combatants.some(function (c) { return c.npcId === s.npcId; })) return;
+          // The sheet list carries ac AND hp/hpMax, so the shield and the current
+          // HP both show from the moment combat starts, with no sheet open. HP used
+          // to be left null here and only filled in when a sheet happened to sync,
+          // which meant the party's rows were blank exactly when the fight began.
+          var pMax = parseHp(s.hpMax);
+          var pCur = parseHp(s.hp);
           state.combatants.push({
             npcId: s.npcId, name: s.name || 'Player', init: null,
-            hp: null, hpMax: null, isPlayer: true, conditions: [], attacks: []
+            hp: (pCur === null ? pMax : pCur), hpMax: pMax,
+            isPlayer: true, ac: s.ac || '', conditions: [], attacks: []
           });
           added++;
         });
@@ -140,7 +160,7 @@
   // edit the server would refuse.
   function canEditHp(c) {
     if (!c || c.isGroup) return false;
-    return IS_DM || (!!MY_ID && slug(c.npcId) === slug(MY_ID));
+    return IS_DM || isMine(c.npcId);
   }
 
   // Write a new current HP: to the combat entry (so every open panel updates), and to
@@ -171,7 +191,7 @@
       var hpCur = parseHp(md.hpCurrent);
       var hp = (hpCur === null) ? hpMax : hpCur;
       return {
-        hp: hp, hpMax: hpMax, isPlayer: false, initMod: abilityMod(md.ms_dex),
+        hp: hp, hpMax: hpMax, isPlayer: false, initMod: abilityMod(md.ms_dex), ac: md.ac,
         attacks: (md.actions || []).map(function (a) {
           return { name: a.name || 'Attack', toHit: a.toHit, damage: a.damage, damageType: a.damageType,
                    range: a.range, rangeKind: a.rangeKind, rangeAssumed: a.rangeAssumed,
@@ -181,7 +201,7 @@
     }
     var cur = parseHp(cd.hpCurrent), max = parseHp(cd.hpMax);
     return {
-      hp: cur === null ? max : cur, hpMax: max, isPlayer: !!sheet.inParty,
+      hp: cur === null ? max : cur, hpMax: max, isPlayer: !!sheet.inParty, ac: cd.ac,
       // charData.initiative is the sheet's own initiative bonus when set.
       initMod: cd.initiative != null && cd.initiative !== '' ? (parseInt(cd.initiative, 10) || 0) : abilityMod(cd.dex),
       attacks: []   // character attacks are derived from equipment by the NPC tool; not available here
@@ -198,7 +218,7 @@
         var info = sheetCombatInfo(sheet);
         var entry = {
           npcId: npcId, name: sheet.name || name || 'Creature', init: null,
-          hp: info.hp, hpMax: info.hpMax, isPlayer: info.isPlayer,
+          hp: info.hp, hpMax: info.hpMax, isPlayer: info.isPlayer, ac: info.ac,
           conditions: [], attacks: info.attacks
         };
         // pendingInitRolls (the NPC tool's "rolled before being added" memory) is that
@@ -257,9 +277,11 @@
         // into the right slot immediately, before the state round-trip.
         var scores = members.map(function (m) { return +m.init; });
         var avg = scores.length ? Math.floor(scores.reduce(function (a, b) { return a + b; }, 0) / scores.length) : null;
+        // The whole pack shares one stat block, so any member's ac is the pack's ac.
         var entry = {
           npcId: d.npcId, name: d.name + ' ×' + d.count, init: avg,
           hp: null, hpMax: null, isPlayer: false, conditions: [], attacks: [],
+          ac: (members[0] || {}).ac,
           isGroup: true, expanded: false, members: members
         };
         state.combatants.push(entry);
@@ -578,7 +600,10 @@
       return;
     }
     state.combatants.forEach((c, i) => {
-      const dead = c.hp !== null && c.hp !== undefined && c.hp <= 0;
+      // A player's copy of a monster has no HP numbers, so "dead" comes from the
+      // boolean the server sends instead: the row still greys out when a creature
+      // drops, without revealing the number it dropped at.
+      const dead = (c.hp !== null && c.hp !== undefined && c.hp <= 0) || !!c.down;
       const isActive = state.active && i === state.activeIdx;
       const row = document.createElement('div');
       row.className = 'cp-row' + (isActive ? ' cp-active' : '') + (dead ? ' cp-dead' : '') + (c.isPlayer ? ' cp-player' : '') + hpClass(c);
@@ -619,7 +644,16 @@
       // table. A single combatant gets an editable current-HP box that writes back to
       // the creature's sheet, so damage entered here shows on the monster sheet and
       // damage entered there shows here.
-      if (grp) {
+      if (!canSeeStats(c)) {
+        // A monster, seen by a player: no HP cell at all. The column still exists
+        // (an empty span keeps the row's grid aligned with everyone else's) but it
+        // carries no number, and no bloodied/dying tag was added above either.
+        const hpEl = document.createElement('span');
+        hpEl.className = 'cp-hp cp-hp-unknown';
+        hpEl.title = 'Unknown';
+        hpEl.textContent = '';
+        row.appendChild(hpEl);
+      } else if (grp) {
         const hpEl = document.createElement('span');
         hpEl.className = 'cp-hp' + (dead ? ' cp-hp-zero' : '');
         hpEl.textContent = grp.hpMax ? (grp.hp + '/' + grp.hpMax) : '';
@@ -655,6 +689,12 @@
         row.appendChild(hpEl);
       }
 
+      // AC, in a shield, between the HP and the token marker. Monster AC is stored as the
+      // printed string ("15 (chain mail)"), so only the leading number goes in the shield —
+      // the full text stays on the tooltip. Nothing is drawn when the sheet has no AC.
+      const acEl = acBadge(c);
+      if (acEl) row.appendChild(acEl);
+
       if (IS_DM) {
         // Token marker: a small hex with a T in it. Filled when this creature already has
         // a token on the open map, hollow when it doesn't; clicking places one. Only shown
@@ -688,8 +728,38 @@
     });
   }
 
+  // ── AC shield ──────────────────────────────────────────────────────────────
+  // Returns null (draw nothing) when the creature has no AC on its sheet, so a
+  // player who hasn't filled one in doesn't get an empty shield.
+  function acBadge(c) {
+    if (!canSeeStats(c)) return null;
+    const raw = (c && c.ac !== null && c.ac !== undefined) ? String(c.ac).trim() : '';
+    if (!raw) return null;
+    const m = raw.match(/-?\d+/);
+    if (!m) return null;
+    const wrap = document.createElement('span');
+    wrap.className = 'cp-ac';
+    wrap.title = 'AC ' + raw;
+    wrap.innerHTML = AC_SHIELD_SVG;
+    const num = document.createElement('span');
+    num.className = 'cp-ac-num';
+    num.textContent = m[0];
+    wrap.appendChild(num);
+    return wrap;
+  }
+
+  // A monster's AC and HP belong to the DM. The server already strips them from a
+  // player's copy of the combat state, so this is not what keeps them secret — it
+  // is here so the panel never draws an empty shield or a stray "bloodied" tag from
+  // a stale row, and so the rule is visible where the drawing happens. A player
+  // character's numbers are always shown: the party tracks its own HP.
+  function canSeeStats(c) {
+    return IS_DM || !c || !!c.isPlayer;
+  }
+
   // ── HP indicators (Part 5): bloodied ≤50%, dying ≤10% (and not dead at 0) ──
   function hpStatus(c) {
+    if (!canSeeStats(c)) return '';
     if (c.hp === null || c.hp === undefined || !c.hpMax || c.hpMax <= 0) return '';
     if (c.hp <= 0) return '';                       // dead is handled separately (greyed)
     const pct = c.hp / c.hpMax;
@@ -710,7 +780,8 @@
     blinded: '#5a6b8c', charmed: '#d46aa8', deafened: '#7d7d7d', frightened: '#9c6ad4',
     grappled: '#b5852a', incapacitated: '#8a8a8a', invisible: '#4aa6c0', paralyzed: '#c0522a',
     petrified: '#6b7a6b', poisoned: '#4a9c4a', prone: '#a08040', restrained: '#c08a3a',
-    stunned: '#c0a040', unconscious: '#3a4a6a', exhaustion: '#8a4a4a'
+    stunned: '#c0a040', unconscious: '#3a4a6a', exhaustion: '#8a4a4a',
+    'liquid courage': '#b9741f', hangover: '#6f7d3a'    // the drinking rules (homebrew)
   };
   function condName(id) { return id ? id.charAt(0).toUpperCase() + id.slice(1) : ''; }
   function condDots(conds) {
@@ -724,36 +795,52 @@
     return wrap;
   }
 
-  // ── minimal dice roller (posts to the shared roll log; no dice-roll.js dependency) ──
-  function rollExpression(expr) {
-    if (expr == null) return null;
-    const terms = String(expr).toLowerCase().match(/[+-]?\s*(\d*d\d+|\d+)/g);
-    if (!terms) return null;
-    let total = 0, pieces = [], found = false;
-    terms.forEach(raw => {
-      let t = raw.replace(/\s+/g, ''); const sign = t[0] === '-' ? -1 : 1; t = t.replace(/^[+-]/, '');
-      const dm = t.match(/^(\d*)d(\d+)$/);
-      if (dm) { found = true; const nn = parseInt(dm[1] || '1', 10), sides = parseInt(dm[2], 10);
-        if (nn > 0 && nn <= 100 && sides > 0) { let rs = []; for (let i = 0; i < nn; i++) rs.push(1 + Math.floor(Math.random() * sides));
-          const sub = rs.reduce((a, b) => a + b, 0) * sign; total += sub; pieces.push((sign < 0 ? '-' : '') + nn + 'd' + sides + '[' + rs.join(',') + ']'); } }
-      else { const v = parseInt(t, 10); if (!isNaN(v)) { total += v * sign; pieces.push((sign < 0 ? '-' : '+') + v); found = true; } }
-    });
-    return found ? { total, detail: pieces.join(' ').replace(/^\+/, '') } : null;
+  // ── dice ──
+  // No dice math lives here: the shared roller reads the damage text and rolls. (This file
+  // used to carry a smaller copy of it, which knew nothing of the house crit rule: a crit
+  // rolled from this panel dealt plain damage.) Null while the roller is not on the page.
+  function rollExpression(expr, crit, opts) {
+    const DR = dice();
+    return DR ? DR.rollExpression(expr, crit, opts) : null;
   }
-  // A d20 check that honours advantage/disadvantage ('adv'/'disadv'), mirroring DiceRoll.d20Check
-  // so attack rolls in this panel get the same behaviour as the sheet's rolls.
-  function d20(mod, mode) {
-    var m = parseInt(mod, 10) || 0;
-    var rolls, kept;
-    if (mode === 'adv' || mode === 'disadv') {
-      rolls = [1 + Math.floor(Math.random() * 20), 1 + Math.floor(Math.random() * 20)];
-      kept = mode === 'adv' ? Math.max(rolls[0], rolls[1]) : Math.min(rolls[0], rolls[1]);
-    } else { rolls = [1 + Math.floor(Math.random() * 20)]; kept = rolls[0]; }
-    var d20txt = rolls.length > 1 ? ('d20[' + rolls.join(',') + '→' + kept + ']') : ('d20[' + kept + ']');
-    return { total: kept + m, detail: d20txt + (m ? (m > 0 ? ' +' + m : ' ' + m) : ''), nat20: kept === 20, nat1: kept === 1 };
+
+  // ── crit memory (the house rule, as on the sheet) ──
+  // An attack roll that crits is remembered for that creature's attack; the NEXT damage roll
+  // of the same attack doubles its dice with the first die maxed, and the memory is cleared.
+  // Keyed by creature as well as attack: two wolves both have a Bite.
+  const _critPending = {};
+  const critKey = (npcId, a) => npcId + '|' + (a.name || '') + '|' + (a.source || '');
+
+  // One attack roll. Honours the attack's own crit range (a weapon that crits on 19-20, or a
+  // class feature the sheet already counted in) and remembers a crit for the damage roll.
+  // Returns what the roll log shows, or null while the dice roller is not on the page.
+  function rollToHit(npcId, a, mode, label) {
+    const DR = dice();
+    if (!DR) return null;
+    const critFrom = parseInt(a.critRange, 10) || 20;
+    const r = DR.d20Check(intFrom(a.bonus), mode, critFrom);
+    if (r.crit) _critPending[critKey(npcId, a)] = true; else delete _critPending[critKey(npcId, a)];
+    return {
+      action: a.name + (label || ' — attack'), total: r.total,
+      detail: r.detail + (r.crit ? (critFrom < 20 ? ' ✦ CRIT (' + critFrom + '-20)' : ' ✦ CRIT') : ''),
+      extra: r.crit ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : null
+    };
   }
+
+  // The attack's main damage: crit damage when its last attack roll crit, and the Great
+  // Weapon Fighting reroll when the sheet sent one. Null when the text holds no dice (a
+  // remembered crit then waits for a roll that does).
+  function rollDamage(npcId, a) {
+    const key = critKey(npcId, a), crit = !!_critPending[key];
+    const r = rollExpression(a.damage, crit, a.reroll ? { rerollBelow: a.reroll } : null);
+    if (!r) return null;
+    delete _critPending[key];
+    return { action: a.name + (crit ? ' — CRIT damage' : ' — damage'), total: r.total, detail: r.detail, extra: a.dmgType || null };
+  }
+
   function emitRoll(who, action, total, detail, extra, mode) {
     var payload = { who, action, total, detail, extra: extra || null, mode: (mode === 'adv' || mode === 'disadv') ? mode : null };
+    const DR = dice();
     if (DR && DR.emit) { DR.emit(payload); return; }
     fetch('/api/roll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
   }
@@ -966,12 +1053,12 @@
         // Route to-hit through DiceRoll.trigger so it gets the shared adv/disadv hover picker and
         // the chosen mode rides into the roll + the rolls log. Falls back to a plain roll if the
         // shared roller isn't present.
+        const DR = dice();
         if (DR && DR.trigger) {
           DR.trigger(b, { d20: true, who: () => who, roll: (mode) => {
             _atkMode[a.name] = mode;      // remember adv/dis so it STICKS across panel re-renders
             if (tracked === 'atk') recordAtkUse(npcId, a);
-            const r = d20(intFrom(a.bonus), mode);
-            return { action: a.name + ' — attack', total: r.total, detail: r.detail, extra: r.nat20 ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : null };
+            return rollToHit(npcId, a, mode);
           }});
           // The panel re-renders on every combat update (new button element each time), so
           // re-apply this attack's remembered adv/dis mode + its green/red colour after wiring.
@@ -981,7 +1068,9 @@
             b.classList.add(savedMode === 'adv' ? 'dr-mode-adv' : 'dr-mode-disadv');
           }
         } else {
-          b.addEventListener('click', () => { if (tracked === 'atk') recordAtkUse(npcId, a); const r = d20(intFrom(a.bonus)); emitRoll(who, a.name + ' — attack', r.total, r.detail, r.nat20 ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : null); });
+          // The dice roller was not on the page yet when this card was drawn (see dice()): a
+          // click still rolls once it is there, only without the advantage picker.
+          b.addEventListener('click', () => { const r = rollToHit(npcId, a); if (!r) return; if (tracked === 'atk') recordAtkUse(npcId, a); emitRoll(who, r.action, r.total, r.detail, r.extra); });
         }
         btns.appendChild(b);
       }
@@ -995,16 +1084,16 @@
         lb.textContent = '➤ ' + longRange[2] + ' ft.';
         lb.title = 'Roll to hit at long range (' + longRange[1] + '–' + longRange[2] + ' ft.) — disadvantage';
         lb.addEventListener('click', () => {
+          const r = rollToHit(npcId, a, 'disadv', ' — attack at long range');
+          if (!r) return;
           if (tracked === 'atk') recordAtkUse(npcId, a);
-          const r = d20(intFrom(a.bonus), 'disadv');
-          emitRoll(who, a.name + ' — attack at long range', r.total, r.detail,
-            r.nat20 ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : 'Disadvantage (beyond ' + longRange[1] + ' ft.)');
+          emitRoll(who, r.action, r.total, r.detail, r.extra || 'Disadvantage (beyond ' + longRange[1] + ' ft.)');
         });
         btns.appendChild(lb);
       }
       if (a.damage) {
         const b = document.createElement('button'); b.className = 'cp-use'; b.textContent = a.damage + (a.dmgType ? ' ' + a.dmgType : ''); b.title = 'Roll damage';
-        b.addEventListener('click', () => { if (tracked === 'dmg') recordAtkUse(npcId, a); const r = rollExpression(a.damage); if (r) emitRoll(who, a.name + ' — damage', r.total, r.detail, a.dmgType || null); });
+        b.addEventListener('click', () => { if (tracked === 'dmg') recordAtkUse(npcId, a); const r = rollDamage(npcId, a); if (r) emitRoll(who, r.action, r.total, r.detail, r.extra); });
         btns.appendChild(b);
       }
       // ── user-input damage ──────────────────────────────────────────────────
@@ -1050,13 +1139,24 @@
   function elText(tag, cls, text) { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
 
   // ── public API + wiring ──
-  function ingest(s) { state = normalize(s); _stateSig = JSON.stringify(state); render(); }
+  // The DM's SSE payload is the true state and is used as it arrives. A PLAYER's
+  // is filtered for "every player at once", so it cannot carry the one exception
+  // that is personal to them — their OWN character's HP. Rather than show a player
+  // their own row blanked, a player treats the event purely as a change signal and
+  // re-reads /api/combat, which IS personalised. That request is conditional
+  // (ETag), so an event carrying nothing new costs a 304 and no re-render.
+  function ingest(s) {
+    if (!IS_DM) { load(); return; }
+    state = normalize(s); _stateSig = JSON.stringify(state); render();
+  }
+  // Used by load() and the poll, which already hold a personalised payload.
+  function ingestDirect(s) { state = normalize(s); _stateSig = JSON.stringify(state); render(); }
   function load() {
     fetch('/api/combat').then(r => {
       const tag = r.headers.get('ETag');
       if (tag) _combatEtag = tag;                 // seed the conditional-poll validator
       return r.json();
-    }).then(d => { if (d && d.state) ingest(d.state); }).catch(() => {});
+    }).then(d => { if (d && d.state) ingestDirect(d.state); }).catch(() => {});
   }
 
   // ── polling fallback (initiative + attacks) ────────────────────────────────
@@ -1099,7 +1199,9 @@
       return r.json().then(function (d) {
         if (d && d.state) {
           var sig = JSON.stringify(normalize(d.state));
-          if (sig !== _stateSig) ingest(d.state);   // changed → apply (and refresh the sig)
+          // ingestDirect, not ingest: this payload came from /api/combat and is
+          // already personalised, so re-fetching it would be a pointless round trip.
+          if (sig !== _stateSig) ingestDirect(d.state);   // changed → apply (and refresh the sig)
         }
         done();
       });
@@ -1128,6 +1230,14 @@
   });
 
   // A pointy-top hexagon with a T inside — the token marker on an initiative row.
+  // AC shield. The number is drawn as a sibling <span> on top rather than SVG <text>,
+  // so it inherits the row's font and stays legible at 2 digits or 3 ("18", "22").
+  const AC_SHIELD_SVG =
+    '<svg viewBox="0 0 20 22" width="17" height="18" aria-hidden="true">' +
+    '<path class="cp-ac-shield" d="M10 1.2 L18 4 V11.5 C18 16.4 14.6 19.6 10 20.8 ' +
+    'C5.4 19.6 2 16.4 2 11.5 V4 Z" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
   const TOKEN_HEX_SVG =
     '<svg viewBox="0 0 20 22" width="13" height="14" aria-hidden="true">' +
     '<path class="cp-token-hex" d="M10 1 L18.7 6 L18.7 16 L10 21 L1.3 16 L1.3 6 Z" ' +
@@ -1161,6 +1271,12 @@
     '.cp-inner{width:268px;max-height:calc(100vh - 32px);background:#140f06;border:1px solid #4a3410;border-right:none;border-radius:6px 0 0 6px;display:flex;flex-direction:column;box-shadow:-4px 0 24px rgba(0,0,0,.5)}',
     '#cp-atk-panel .cp-inner{max-height:calc(100vh - 136px - 16px)}',
     '#cp-init-panel .cp-inner{max-height:calc(100vh - 256px - 16px)}',
+    // INITIATIVE is 30% wider than the shared 268px (→ 348px): its rows carry the most per
+    // row of any panel — score, name, HP box, AC shield, token, split and remove — so the
+    // name was the first thing to ellipsis away. ATTACKS keeps the original width.
+    // Capped at the viewport so it can't overflow a narrow window, since the panel is
+    // pinned to the right edge and would otherwise push its left side off-screen.
+    '#cp-init-panel .cp-inner{width:min(348px, calc(100vw - 34px))}',
     '#cp-atk-panel .cp-inner{border-color:#4a2a1a;background:#17100a}',
     '.cp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#0e0a04;color:#f0c86a;font-family:Cinzel,serif;font-size:.8rem;letter-spacing:.05em;border-bottom:1px solid #4a3410}',
     '#cp-atk-panel .cp-head{color:#f0b46a;border-color:#4a2a1a}',
@@ -1198,7 +1314,23 @@
     '.cp-init.cp-noscore{color:#7a6a3a;font-weight:400}',
     '.cp-init-edit{width:40px;font-size:.9rem;text-align:center;background:#0e0a04;border:1px solid #6a4a10;color:#ffe08a;border-radius:3px}',
     '.cp-name-wrap{flex:1;display:flex;align-items:center;gap:5px;min-width:0}',
-    '.cp-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8d9b0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    // A name too long for the row scrolls sideways instead of being cut off with an
+    // ellipsis: a pack like "Adult Crystal Dragon (group of 15)" is otherwise unreadable
+    // past the first few words. overflow-x:auto (not scroll) keeps the bar absent entirely
+    // on names that already fit, so ordinary rows look untouched. overscroll-behavior
+    // stops a scroll that reaches the end of a name from chaining out to the .cp-list and
+    // scrolling the whole initiative order. min-width:0 lets it shrink below its text
+    // width inside the flex wrap — without it the element never overflows and never
+    // scrolls. The siblings (pack count, bloodied tag, condition dots) don't shrink, so
+    // the name scrolls within whatever room they leave.
+    '.cp-name{font-family:Cinzel,serif;font-size:.74rem;color:#e8d9b0;white-space:nowrap;' +
+      'min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}',
+    // The bar itself is hidden — dragging, wheel/trackpad and touch still scroll the name.
+    // display:none also gives back the row the height the bar would have reserved, so a
+    // long name sits on the same baseline as a short one. scrollbar-width:none is the
+    // standard property (Firefox); the ::-webkit- rule covers Chrome/Edge/Safari.
+    '.cp-name{scrollbar-width:none}',
+    '.cp-name::-webkit-scrollbar{display:none}',
     '.cp-row.cp-active .cp-name{color:#fff6d8}',
     '.cp-hp{font-size:.66rem;color:#9a8a5a;font-variant-numeric:tabular-nums;white-space:nowrap}.cp-hp.cp-hp-zero{color:#d08070}',
     // Editable current HP. Borderless until hovered or focused so the row still reads
@@ -1209,6 +1341,14 @@
     '.cp-hp-in:hover{border-color:#4a3410;background:#0e0a04}',
     '.cp-hp-in:focus{outline:none;border-color:#c8922a;background:#0e0a04;color:#ffe08a}',
     '.cp-hp-max{opacity:.75}',
+    // AC shield, between the HP and the token marker. The number is centred over the
+    // outline by stacking it in the same grid cell as the <svg>, so the badge is exactly
+    // as wide as the shield and the row's flex layout doesn't shift with 2- vs 3-digit AC.
+    '.cp-ac{display:inline-grid;place-items:center;flex-shrink:0;color:#7a86a8;line-height:0}',
+    '.cp-ac>*{grid-area:1/1}',
+    '.cp-ac-num{font-size:.56rem;font-weight:700;font-variant-numeric:tabular-nums;' +
+      'color:#b8c4e0;line-height:1;padding-bottom:1px;letter-spacing:-.02em}',
+    '.cp-row.cp-active .cp-ac{color:#98a4c8}.cp-row.cp-active .cp-ac-num{color:#dce4f6}',
     // Token marker. Hollow hex = no token on this map; filled = already placed.
     '.cp-token{background:none;border:none;padding:0 1px;line-height:0;color:#6a5a3a;cursor:url(\'/art/link.cur\'), pointer;opacity:.75}',
     '.cp-token:hover{opacity:1;color:#f0d68a}',

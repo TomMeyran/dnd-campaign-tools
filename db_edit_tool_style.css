@@ -1,0 +1,115 @@
+/* Styles for the DB Edit Tool (db_edit_tool.html).
+   Extracted to its own file: the merged tool is over 1000 lines, and this
+   project keeps CSS out of any file that large. */
+
+:root{
+    --ink:#1a0a00;--ink2:#3d1e00;--ink3:#6b3800;
+    --parchment:#fdf3e7;--parchment2:#f5e2c8;--parchment3:#e8c898;
+    --orange:#c45a00;--orange2:#e06800;--gold:#b8860b;
+    --danger:#a33;
+  }
+  *{box-sizing:border-box}
+  /* Custom arrow; inherited by everything. Clickable elements override
+     with url('/art/link.cur'), pointer. Paths are root-absolute. */
+  html,body{cursor:url('/art/pointer.cur'), default}
+  body{margin:0;background:#1a0a00;color:var(--ink);font-family:'Crimson Pro',Georgia,serif;min-height:100vh}
+  header{background:linear-gradient(180deg,#2a1000,#1a0a00);border-bottom:2px solid var(--orange);padding:10px 18px;display:flex;align-items:center;gap:14px}
+  h1{font-family:'Cinzel',serif;font-size:1.25rem;color:var(--orange2);margin:0;letter-spacing:.05em}
+  .sub{font-size:.8rem;color:var(--ink3)}
+  .wrap{max-width:900px;margin:0 auto;padding:16px}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+  .tab{font-family:'Cinzel',serif;font-size:.8rem;padding:6px 14px;background:var(--parchment2);border:1px solid var(--parchment3);border-bottom:none;border-radius:6px 6px 0 0;color:var(--ink2);cursor:url('/art/link.cur'), pointer}
+  .tab.active{background:var(--parchment);color:var(--ink);font-weight:700;box-shadow:0 -2px 0 var(--orange) inset}
+  .panel{background:var(--parchment);border:1px solid var(--parchment3);border-radius:0 6px 6px 6px;padding:16px;min-height:300px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
+  .field{display:flex;flex-direction:column;gap:3px;flex:1;min-width:130px}
+  .field.full{flex-basis:100%}
+  label{font-family:'Cinzel',serif;font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
+  input,select,textarea{font-family:'Crimson Pro',serif;font-size:.9rem;padding:5px 7px;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8;color:var(--ink);width:100%}
+  textarea{resize:vertical;min-height:52px}
+  .hint{font-size:.68rem;color:var(--ink3);font-style:italic}
+  .btn{font-family:'Cinzel',serif;font-size:.78rem;padding:6px 14px;border-radius:4px;border:1px solid var(--parchment3);background:var(--parchment2);color:var(--ink);cursor:url('/art/link.cur'), pointer}
+  .btn:hover{background:var(--parchment3)}
+  .btn-gold{background:var(--gold);border-color:#8a6508;color:#fff}
+  .btn-gold:hover{background:#a5790a}
+  .btn-danger{background:#e8c4c4;border-color:#c99;color:#7a1a1a}
+  .btn-sm{font-size:.68rem;padding:3px 8px}
+  .actions{display:flex;gap:8px;align-items:center;margin-top:12px;border-top:1px solid var(--parchment3);padding-top:12px}
+  .list-col{margin-top:16px}
+  .list-head{font-family:'Cinzel',serif;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+  .entry-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto;padding:4px;background:var(--parchment2);border-radius:4px}
+  .entry{display:flex;align-items:center;gap:5px;font-size:.78rem;padding:2px 4px 2px 9px;background:#fffdf8;border:1px solid var(--parchment3);border-radius:11px;cursor:url('/art/link.cur'), pointer}
+  .entry:hover{border-color:var(--orange)}
+  .entry.custom{border-left:3px solid var(--gold)}
+  .entry .x{color:var(--danger);font-weight:700;padding:0 3px;border-radius:50%}
+  .entry .x:hover{background:#e8c4c4}
+  .badge{font-size:.58rem;font-family:'Cinzel',serif;text-transform:uppercase;padding:0 5px;border-radius:6px;background:var(--gold);color:#fff}
+  .xr-row{display:flex;gap:8px;align-items:flex-end;margin-bottom:6px}
+  .xr-row .field{margin:0}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:6px;font-size:.85rem;color:#fff;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+  .toast.show{opacity:1}
+  .toast.ok{background:#2a6a3a}.toast.err{background:#a33}
+  .search{margin-bottom:6px}
+  .warn{background:#fbeecb;border:1px solid var(--gold);color:var(--ink2);font-size:.78rem;padding:6px 10px;border-radius:4px;margin-bottom:10px}
+
+/* ── MODE BAR ────────────────────────────────────────────────────────────────
+   Two editing styles live in this tool. "Create" is the record-at-a-time form
+   (rich editors: magic effects, monster actions, image picker). "Tables" is the
+   spreadsheet grid, which reaches things the forms cannot: armour, utility items
+   and every raw table in the database. */
+.mode-bar{display:flex;gap:6px;align-items:center;margin-bottom:10px}
+.mode-btn{font-family:'Cinzel',serif;font-size:.75rem;padding:5px 16px;border-radius:4px;
+  border:1px solid var(--parchment3);background:var(--parchment2);color:var(--ink2);
+  cursor:url('/art/link.cur'), pointer}
+.mode-btn.active{background:var(--orange);border-color:#8a3f00;color:#fff;font-weight:700}
+.mode-note{font-size:.7rem;color:var(--ink3);font-style:italic;margin-left:auto}
+
+/* ── GRID (tables mode) ──────────────────────────────────────────────────────
+   Ported from the old standalone database tool. Repainted in this tool's
+   parchment palette rather than its original dark theme. */
+.grid-wrap{overflow:auto;max-height:62vh;border:1px solid var(--parchment3);border-radius:4px;background:#fffdf8}
+.db-table{width:100%;border-collapse:collapse;font-size:.8rem}
+.db-table thead{position:sticky;top:0;z-index:5}
+.db-table th{background:var(--parchment2);color:var(--ink3);font-family:'Cinzel',serif;font-size:.6rem;
+  font-weight:700;text-transform:uppercase;letter-spacing:.07em;padding:6px 5px;
+  border-bottom:2px solid var(--parchment3);text-align:left;white-space:nowrap}
+.db-table th.th-pk{color:var(--gold)}
+.db-table td{padding:2px 4px;border-bottom:1px solid var(--parchment2);vertical-align:top}
+.db-table tr:hover td{background:#fff8ec}
+.db-table input,.db-table select,.db-table textarea{font-size:.78rem;padding:3px 5px;margin:0}
+.db-table textarea{min-height:26px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.7rem}
+.db-table .json-cell{min-height:44px}
+.db-table .gcell.bad{border-color:var(--danger);background:#fbeaea}
+.db-row.dirty td{background:#fdf6e0}
+.new-row td{background:#eef7ea}
+.td-num{width:30px;color:var(--ink3);font-size:.7rem;text-align:right;padding-right:6px}
+.td-drag{width:20px}
+.drag-hdl{cursor:grab;color:var(--ink3);font-size:.85rem}
+.td-act,.td-act2{width:1%;white-space:nowrap}
+.row-acts,.grow-acts{display:flex;gap:2px}
+.rbtn{font-size:.7rem;padding:1px 5px;border:1px solid var(--parchment3);border-radius:3px;
+  background:var(--parchment2);color:var(--ink2);cursor:url('/art/link.cur'), pointer}
+.rbtn:hover{background:var(--parchment3)}
+.rbtn.del,.btn.dng{color:#7a1a1a;background:#e8c4c4;border-color:#c99}
+.btn.xs{font-size:.68rem;padding:2px 8px}
+.btn.save{background:var(--gold);border-color:#8a6508;color:#fff}
+
+/* Sub-tabs: equipment categories, or the list of raw tables. */
+.sub-bar{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:8px}
+.tab-btn{font-family:'Cinzel',serif;font-size:.68rem;padding:3px 10px;border-radius:3px;
+  border:1px solid var(--parchment3);background:var(--parchment2);color:var(--ink2);
+  cursor:url('/art/link.cur'), pointer}
+.tab-btn.active{background:var(--parchment3);color:var(--ink);font-weight:700}
+.tab-ct{font-size:.6rem;color:var(--ink3);margin-left:3px}
+.grid-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.tb-note{font-size:.68rem;color:var(--ink3);font-style:italic}
+.save-st{font-size:.7rem;color:var(--ink3);margin-left:auto}
+.save-st.dirty{color:var(--orange2)}
+.save-st.err{color:var(--danger)}
+
+/* ── NO BROWSER NUMBER SPINNERS ──────────────────────────────────────────────
+   Same rule as npc_tool.css and shared_map_style.css. The grid packs many narrow
+   numeric cells; the native arrows would eat ~14px from each of them. */
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }

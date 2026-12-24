@@ -117,3 +117,12 @@
   from { stroke: #000000; }
   to   { stroke: #e01818; }
 }
+
+/* ── NO BROWSER NUMBER SPINNERS ──────────────────────────────────────────────
+   Same rule as npc_tool.css. The native arrows inside type=number are never
+   wanted: they eat width in narrow boxes, and any field that needs stepping has
+   its own buttons. type=number is kept for min/max validation and the numeric
+   keypad on touch — only the visual spinner goes. */
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }

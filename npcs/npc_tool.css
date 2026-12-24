@@ -11,13 +11,26 @@
    with url('/art/link.cur'), pointer. Paths are root-absolute. */
 html,body{cursor:url('/art/pointer.cur'), default}
 
+/* ── NO BROWSER NUMBER SPINNERS, ANYWHERE ────────────────────────────────────
+   The native up/down arrows inside type=number are never wanted here: the fields
+   that need stepping already have their own buttons (class level, initiative),
+   and on every other field the arrows just eat ~14px of a narrow box. type=number
+   is kept for its min/max validation and the numeric keypad on touch — only the
+   visual spinner goes. */
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+
 :root {
   --ink:        #1a0a00;
   --ink2:       #3d1e00;
   --ink3:       #6b3800;
-  --parchment:  #fdf3e7;
-  --parchment2: #f5e2c8;
-  --parchment3: #e8c898;
+  /* Warm gold, not bone-white: the sheet should read as aged gilt parchment.
+     Every sheet surface derives from these three, so shifting them here shifts
+     the whole sheet together and keeps the ink contrast intact. */
+  --parchment:  #f7e7c4;
+  --parchment2: #edd4a2;
+  --parchment3: #d9b46e;
   --orange:     #c45a00;
   --orange2:    #e06800;
   --orange3:    #f08030;
@@ -162,7 +175,9 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder {
 .profile-loc-input:hover { border-color: rgba(180,100,30,0.3); background: rgba(255,248,235,0.5); }
 .profile-loc-input:focus { border-color: var(--orange); background: rgba(255,248,235,0.9); }
 .profile-loc-sep { color: var(--ink3); font-size: 0.85rem; flex-shrink: 0; }
-.loc-autocomplete { display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--parchment); border: 1px solid var(--parchment3); border-top: none; max-height: 160px; overflow-y: auto; z-index: 200; box-shadow: 0 4px 14px rgba(0,0,0,0.22); }
+/* min-width, because the dropdown is as wide as its field and some of those fields
+   are now narrow — "Mountain Dwarf" must stay readable under a 120px Race box. */
+.loc-autocomplete { display: none; position: absolute; top: 100%; left: 0; right: 0; min-width: 190px; background: var(--parchment); border: 1px solid var(--parchment3); border-top: none; max-height: 160px; overflow-y: auto; z-index: 200; box-shadow: 0 4px 14px rgba(0,0,0,0.22); }
 .loc-autocomplete-item { padding: 6px 10px; font-family: 'Cinzel', serif; font-size: 0.75rem; color: var(--ink2); cursor: url('/art/link.cur'), pointer; }
 .loc-autocomplete-item:hover { background: var(--parchment2); color: var(--ink); }
 /* Race "Choices" button + popover (variant abilities / skills / languages) */
@@ -178,6 +193,45 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder {
 .rc-opt input { margin: 0; cursor: url('/art/link.cur'), pointer; }
 .rc-opt.rc-disabled { opacity: 0.4; cursor: not-allowed; }
 .rc-opt.rc-disabled input { cursor: not-allowed; }
+
+/* ⚙ Choices window: a race tab + one tab per class (the popover above, made roomier) */
+.race-choices-popover.choices-window { width: min(440px, calc(100vw - 16px)); max-width: none; max-height: 72vh; overflow: hidden; padding: 0; }
+.choices-window .ch-tabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 8px 0; background: var(--parchment2); border-bottom: 1px solid var(--parchment3); }
+.choices-window .ch-tab { font-family: 'Cinzel', serif; font-size: 0.66rem; padding: 3px 9px; border: 1px solid var(--parchment3); border-bottom: none; border-radius: 3px 3px 0 0; background: var(--parchment2); color: var(--ink2); cursor: url('/art/link.cur'), pointer; margin-bottom: -1px; }
+.choices-window .ch-tab.on { background: var(--parchment); color: var(--ink); font-weight: 700; }
+.choices-window .ch-body { max-height: calc(72vh - 34px); overflow-y: auto; padding: 8px 10px; }
+.ch-note { font-size: 0.7rem; color: var(--ink3); font-style: italic; margin-bottom: 8px; }
+.ch-sub { font-size: 0.68rem; color: var(--ink3); margin: 2px 0 4px; }
+.ch-lvl { display: inline-block; font-size: 0.58rem; background: var(--orange); color: #fff; border-radius: 2px; padding: 0 4px; margin-right: 5px; vertical-align: 1px; }
+.ch-select { width: 100%; font-size: 0.75rem; margin-top: 2px; }
+.ch-modes { display: flex; gap: 4px; margin: 3px 0 5px; }
+.ch-mode { font-size: 0.68rem; padding: 2px 8px; border: 1px solid var(--parchment3); border-radius: 3px; background: var(--parchment2); color: var(--ink2); cursor: url('/art/link.cur'), pointer; }
+.ch-mode.on { background: var(--orange); border-color: var(--orange); color: #fff; }
+.ch-asi { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 3px 10px; }
+.ch-asi-row { display: flex; align-items: center; gap: 4px; font-size: 0.74rem; }
+.ch-asi-ab { font-family: 'Cinzel', serif; font-weight: 700; width: 2.4em; }
+.ch-asi-score { width: 1.6em; text-align: right; color: var(--ink2); }
+.ch-asi-add { width: 1.6em; text-align: center; color: var(--orange); font-weight: 700; }
+.ch-spell { display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; padding: 1px 0; }
+.ch-spell-add { display: flex; gap: 4px; margin-top: 3px; }
+.ch-spell-add input { flex: 1; font-size: 0.75rem; }
+
+/* Attacks & Spellcasting: the Metamagic menu for the next spell, and Wild Magic */
+.mm-bar { margin-bottom: 0.6rem; padding: 6px 8px; border: 1px solid var(--parchment3); border-left: 3px solid #2fb5a8; border-radius: 4px; background: var(--parchment2); }
+.mm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mm-row + .mm-row { margin-top: 6px; }
+.mm-label { font-family: 'Cinzel', serif; font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); min-width: 6.5em; }
+.mm-ctl { display: inline-flex; align-items: stretch; }
+.mm-select { font-size: 0.78rem; padding: 2px 4px; border: 1px solid var(--parchment3); border-right: none; border-radius: 3px 0 0 3px; background: var(--parchment); color: var(--ink); min-width: 11em; }
+.mm-x { border: 1px solid var(--parchment3); border-radius: 0 3px 3px 0; background: var(--parchment); color: var(--ink2); padding: 0 8px; font-size: 0.9rem; line-height: 1; cursor: url('/art/link.cur'), pointer; }
+.mm-x:hover:not(:disabled) { background: #b03a2e; border-color: #b03a2e; color: #fff; }
+.mm-x:disabled { opacity: 0.35; cursor: default; }
+.mm-cost { display: inline-block; min-width: 1.8em; text-align: center; padding: 1px 5px; border: 1px solid #2fb5a8; border-radius: 3px; font-size: 0.76rem; font-weight: 700; color: #1f7f76; background: var(--parchment); }
+.mm-type { font-size: 0.76rem; padding: 2px 4px; border: 1px solid var(--parchment3); border-radius: 3px; background: var(--parchment); }
+.mm-pts { font-size: 0.7rem; color: var(--ink3); margin-left: auto; }
+.mm-hint { margin-top: 4px; font-size: 0.72rem; color: #1f7f76; font-style: italic; }
+.mm-bar .wm-surge-btn { margin: 0; }
+.sorc-mm-known { font-size: 0.78rem; color: var(--ink2); margin: 2px 0 6px; }
 /* Feats list (chips with per-feat Choices + remove) */
 .feats-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .feat-chip { display: flex; align-items: center; gap: 3px; background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 12px; padding: 2px 4px 2px 10px; font-size: 0.72rem; color: var(--ink); }
@@ -262,6 +316,17 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder {
 .cs-field { display: flex; flex-direction: column; gap: 3px; flex: 1 1 140px; }
 .cs-field.wide { flex: 2 1 280px; }
 .cs-field.full { flex: 1 0 100%; }
+/* Short entries — race, alignment, XP — that would otherwise stretch to fill the row
+   for no benefit. `flex-grow: 0` is the point: they keep their small size instead of
+   sharing the leftover width, leaving the row to end early rather than sprawl. */
+.cs-field.narrow  { flex: 0 1 120px; }
+/* XP is the smallest of the identity fields — a bare number, and the one that gives
+   up width so Class & Level can hold a full class name on one row. */
+.cs-field.narrow2 { flex: 0 1 62px; }
+/* Class & Level holds a row editor (name + level stepper + delete), not a plain box.
+   120px name + 70px stepper + 20px delete + gaps ≈ 220px, so the field is sized to
+   its contents and grows no further. */
+.cs-field.narrow-class { flex: 0 1 220px; }
 .cs-label { font-family: 'Cinzel', serif; font-size: 0.58rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink3); }
 .cs-input { background: rgba(255,255,255,0.5); border: 1px solid var(--parchment3); color: var(--ink); font-family: 'Crimson Pro', serif; font-size: 0.9rem; padding: 4px 7px; border-radius: 2px; width: 100%; transition: border-color 0.12s; }
 .cs-input:focus { outline: none; border-color: var(--orange); background: rgba(255,250,240,0.95); }
@@ -270,8 +335,13 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 
 /* ── CLASS & LEVEL EDITOR (structured rows + multiclass) ── */
 .class-editor { display: flex; flex-direction: column; gap: 4px; }
-.cls-row { display: flex; align-items: center; gap: 5px; }
-.cls-name { flex: 1; min-width: 0; background: rgba(255,255,255,0.5); border: 1px solid var(--parchment3); color: var(--ink); font-family: 'Crimson Pro', serif; font-size: 0.88rem; padding: 3px 6px; border-radius: 2px; }
+.cls-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+/* Subclass: its own line under the class row (the field is too narrow for both). */
+.cls-sub { flex: 1 0 100%; min-width: 0; background: rgba(255,255,255,0.35); border: 1px solid var(--parchment3); color: var(--ink2); font-family: 'Crimson Pro', serif; font-style: italic; font-size: 0.8rem; padding: 2px 4px; border-radius: 2px; }
+.cls-sub:focus { outline: none; border-color: var(--orange); background: rgba(255,250,240,0.95); font-style: normal; }
+/* 120px: wide enough for every official class name without clipping. The title
+   attribute still mirrors the value, which matters for long homebrew names. */
+.cls-name { flex: 0 0 120px; width: 120px; min-width: 0; background: rgba(255,255,255,0.5); border: 1px solid var(--parchment3); color: var(--ink); font-family: 'Crimson Pro', serif; font-size: 0.88rem; padding: 3px 4px; border-radius: 2px; }
 .cls-name:focus { outline: none; border-color: var(--orange); background: rgba(255,250,240,0.95); }
 .cls-name.cls-unknown { border-color: #b5852a; }   /* homebrew/unrecognised class name */
 .cls-lvl-wrap { display: inline-flex; align-items: stretch; border: 1px solid var(--parchment3); border-radius: 3px; overflow: hidden; background: rgba(255,255,255,0.5); }
@@ -309,12 +379,20 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .sdp-vals b { color: #f0c86a; }
 
 /* ── ABILITY SCORES ── */
-.ability-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.6rem; }
-.ability-box { background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 4px; text-align: center; padding: 0.5rem 0.3rem 0.4rem; display: flex; flex-direction: column; gap: 3px; }
-.ability-label { font-family: 'Cinzel', serif; font-size: 0.58rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink3); }
-.ability-score { font-family: 'Cinzel', serif; font-size: 1.3rem; font-weight: 700; color: var(--ink); text-align: center; width: 100%; background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 1px 0; }
+/* Compact: the six boxes are reference numbers you glance at, not the busiest part
+   of the sheet. They sit in one row under the skills, inside the Skills card, behind
+   an inner header (.sheet-card-subheader) — the way Saving Throws sit in Core Stats. */
+.ability-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3rem; }
+.ability-box { background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 3px; text-align: center; padding: 0.18rem 0.15rem 0.14rem; display: flex; flex-direction: column; gap: 0; }
+.ability-label { font-family: 'Cinzel', serif; font-size: 0.46rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink3); line-height: 1.15; }
+.ability-score { font-family: 'Cinzel', serif; font-size: 0.85rem; font-weight: 700; color: var(--ink); text-align: center; width: 100%; background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 0; line-height: 1.15; }
 .ability-score:focus { outline: none; border-color: var(--orange); background: rgba(255,250,240,0.95); }
-.ability-mod { font-family: 'Cinzel', serif; font-size: 0.95rem; color: var(--orange); font-weight: 600; }
+.ability-mod { font-family: 'Cinzel', serif; font-size: 0.68rem; color: var(--orange); font-weight: 600; line-height: 1.15; }
+
+/* A card header used INSIDE a card's body, to start a second section there (Saving
+   Throws in Core Stats, Ability Scores in Skills): it runs edge to edge through the
+   body's 1rem padding. */
+.sheet-card-subheader { margin: 0.5rem -1rem; padding: 0.4rem 1rem; }
 
 /* ── SAVES / SKILLS ── */
 /* Flexible: reflows to as many columns as fit (2 when wide, 1 when narrow) so skills
@@ -326,6 +404,21 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .skill-name { flex: 1; min-width: 0; }
 .skill-stat { font-size: 0.68rem; color: var(--ink3); font-style: italic; }
 .save-list { display: flex; flex-direction: column; gap: 0.25rem; }
+
+/* Monster saving throws. Laid out in two columns rather than the character sheet
+   single column: it sits in the stat block, where vertical space is at a premium
+   and six stacked rows would push the rest of the Attributes section down. */
+.ms-save-list {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 0.15rem 0.9rem; margin-top: 2px;
+}
+.ms-save-list .skill-row { font-size: 0.78rem; }
+/* A ticked save reads as the stat block prints it — bold, full ink. An unticked one
+   still shows its number (every creature can roll any save) but stays quiet, so the
+   proficient ones are what the eye lands on. */
+.ms-save-list .skill-val { color: var(--ink3); }
+.ms-save-list .skill-val.ms-save-prof-on { color: var(--ink); font-weight: 700; }
+.ms-save-list .skill-row:has([data-ms-save-prof]:checked) .skill-name { color: var(--ink); font-weight: 600; }
 
 /* ── HP / COMBAT ── */
 .combat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
@@ -347,10 +440,15 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .death-frame .ds-line { display: flex; align-items: center; gap: 0.5rem; margin-top: 3px; }
 .death-frame .ds-line .cs-label { min-width: 74px; margin: 0; }
 /* clickable initiative with up/down steppers */
-.init-wrap { display: inline-flex; align-items: center; gap: 3px; }
-.init-wrap .init-val { width: 46px; text-align: center; cursor: url('/art/link.cur'), pointer; }
-.init-step { background: rgba(180,100,30,0.1); border: 1px solid rgba(180,100,30,0.3); color: var(--ink2); font-size: 0.6rem; line-height: 1; padding: 3px 5px; border-radius: 2px; cursor: url('/art/link.cur'), pointer; }
-.init-step:hover { border-color: var(--orange); color: var(--ink); }
+/* Matches the class-level stepper (.cls-lvl-wrap / .cls-step): one bordered unit
+   with the buttons flush against the field, rather than two tinted buttons floating
+   beside it. The two controls do the same job and now look like it. */
+.init-wrap { display: inline-flex; align-items: stretch; border: 1px solid var(--parchment3); border-radius: 3px; overflow: hidden; background: rgba(255,255,255,0.5); }
+.init-wrap .init-val { width: 46px; text-align: center; border: none; background: transparent; color: var(--ink); font-family: 'Cinzel', serif; font-size: 0.85rem; font-weight: 600; padding: 3px 2px; cursor: url('/art/link.cur'), pointer; }
+.init-wrap .init-val:focus { outline: none; }
+.init-step { border: none; background: var(--parchment2); color: var(--ink2); cursor: url('/art/link.cur'), pointer; width: 18px; font-size: 0.7rem; line-height: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
+.init-step:hover { background: var(--parchment3); color: var(--ink); }
+.init-step:disabled { opacity: 0.35; cursor: url('/art/pointer.cur'), default; }
 /* attack cell: input + inline Use button */
 .atk-cell { display: flex; align-items: center; gap: 5px; }
 /* structured monster action row */
@@ -380,6 +478,12 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .hub-src { display: inline-block; width: 1.1em; color: var(--orange2); font-size: 0.85em; }
 .hub-bonus { color: var(--ink3); font-variant-numeric: tabular-nums; }
 .hub-save { font-size: 0.7rem; background: rgba(60,90,180,0.14); border: 1px solid rgba(90,130,210,0.4); color: #3a5a9a; border-radius: 8px; padding: 1px 7px; }
+/* The arrow / bolt a bow or crossbow shoots: a small drop-down ahead of its roll buttons
+   (the table row), on a line of its own in the dark ATTACKS panel card. */
+.hub-ammo { font-family: 'Crimson Pro', serif; font-size: 0.76rem; color: var(--ink2); background: rgba(255,255,255,0.55); border: 1px solid var(--parchment3); border-radius: 3px; padding: 1px 2px; max-width: 200px; cursor: url('/art/link.cur'), pointer; }
+.hub-ammo:focus { outline: none; border-color: var(--orange); }
+.hub-ammo:disabled { opacity: 0.7; cursor: url('/art/pointer.cur'), default; }
+.atk-card-btns .hub-ammo { flex: 1 0 100%; max-width: 100%; background: #2e1f12; border-color: #5a3a1c; color: #e8c9a0; }
 .hub-row-disabled td { opacity: 0.5; }
 .hub-disabled-note { font-size: 0.72rem; font-style: italic; color: var(--red); }
 
@@ -467,9 +571,6 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
    The spinner arrows are hidden because they steal ~14px of an already narrow
    box; the value is still typeable and the arrow keys still work. */
 .init-gm-hp input { width: 44px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.66rem; text-align: center; padding: 1px 2px; }
-.init-gm-hp input::-webkit-outer-spin-button,
-.init-gm-hp input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.init-gm-hp input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .init-gm-ac { font-size: 0.62rem; color: #8a7450; white-space: nowrap; }
 .init-gm-split { background: none; border: 1px solid rgba(200,110,30,0.3); color: #a07a45; border-radius: 2px; font-size: 0.58rem; padding: 0 3px; cursor: url('/art/link.cur'), pointer; }
 .init-gm-split:hover { border-color: var(--orange2); color: var(--orange2); }
@@ -478,10 +579,14 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 /* Same as the member HP box: room for three digits, no spinner arrows eating
    the width. Damage on a whole pack is regularly 3 digits. */
 .init-group-dmg { width: 44px; background: #0e0a04; border: 1px solid #4a3a18; color: #e8d9b0; border-radius: 2px; font-size: 0.64rem; text-align: center; }
-.init-group-dmg::-webkit-outer-spin-button,
-.init-group-dmg::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.init-group-dmg[type=number] { -moz-appearance: textfield; appearance: textfield; }
-.init-name { font-family: 'Cinzel', serif; font-size: 0.74rem; color: #e8d9b0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name too long for the row scrolls sideways rather than being cut off with an
+   ellipsis, matching the map tool's shared initiative panel (combat-panel.js). The
+   scrollbar is hidden; the name still scrolls by drag, wheel/trackpad or touch. */
+.init-name { font-family: 'Cinzel', serif; font-size: 0.74rem; color: #e8d9b0; white-space: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+/* The bar itself is hidden — dragging, wheel/trackpad and touch still scroll the name.
+   scrollbar-width is the standard property (Firefox); ::-webkit- covers the rest. */
+.init-name { scrollbar-width: none; }
+.init-name::-webkit-scrollbar { display: none; }
 .init-row.init-active .init-name { color: #fff6d8; }
 .init-hp { font-size: 0.66rem; color: #9a8a5a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .init-hp.init-hp-zero { color: #d08070; }
@@ -545,6 +650,8 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .eq-tab-btn:hover:not(.active) { opacity:0.9; }
 .eq-tab-armor   { background:#4a607a; }
 .eq-tab-coin    { background:#7a6010; }
+.eq-tab-drinks  { background:#a8641c; }
+.eq-tab-btn[hidden] { display:none; }   /* the Drinks tab, while the sheet holds no drink */
 .eq-tab-utility { background:#3d6b2e; }
 .eq-tab-wearing { background:#5e3a7a; }
 .eq-tab-weapons { background:#8b2020; }
@@ -577,6 +684,11 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .eq-note-btn { background:none;border:none;cursor:url('/art/link.cur'), pointer;font-size:0.72rem;opacity:0.4;transition:opacity 0.12s;padding:0 3px; }
 .eq-note-btn:hover { opacity:1; }
 .eq-note-btn.has-note { opacity:0.95; }
+/* A drink's button in its row (drinking rules): drinks one. Marked "?" when the drink's
+   text names no strength, and then it opens the text instead. */
+.eq-drink-btn { background:none;border:none;cursor:url('/art/link.cur'), pointer;font-size:0.92rem;line-height:1;transition:transform 0.12s;padding:0 3px; }
+.eq-drink-btn:hover { transform:scale(1.2); }
+.eq-drink-btn.eq-drink-unknown { opacity:0.6;color:var(--red);font-family:'Cinzel',serif;font-weight:700; }
 .eq-note-row > td { padding:4px 8px 8px; background:rgba(180,100,30,0.06); }
 .eq-note-row textarea { width:100%;min-height:44px;resize:vertical;background:#fffdf8;border:1px solid var(--parchment3);border-radius:3px;color:var(--ink);font-family:'Crimson Pro',serif;font-size:0.82rem;padding:5px 7px; }
 /* Magic-item effect view (read-only; effects are authored in the Creation tool) */
@@ -601,13 +713,19 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 /* Conditions block in the Combat card */
 .conditions-block { margin-top:0.6rem;padding:6px 9px;background:rgba(120,60,140,0.07);border:1px solid rgba(120,60,140,0.22);border-radius:5px; }
 .conditions-head { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px; }
+.conditions-head .cs-label { margin:0; }
 .condition-add-sel { font-family:'Crimson Pro',serif;font-size:0.76rem;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8;color:var(--ink2);padding:2px 5px;cursor:url('/art/link.cur'), pointer;max-width:170px; }
 .conditions-chips { display:flex;flex-wrap:wrap;gap:5px;min-height:4px; }
 .conditions-chips:empty::after { content:'None active';font-size:0.72rem;font-style:italic;color:var(--ink3); }
-.condition-chip { display:inline-flex;align-items:center;gap:5px;font-family:'Cinzel',serif;font-size:0.66rem;letter-spacing:0.03em;padding:2px 4px 2px 7px;border-radius:11px;background:rgba(120,60,140,0.16);border:1px solid rgba(120,60,140,0.45);color:#7a3a8a;cursor:url('/art/help.cur'), help; }
+.condition-chip { position:relative;display:inline-flex;align-items:center;gap:5px;font-family:'Cinzel',serif;font-size:0.66rem;letter-spacing:0.03em;padding:2px 8px 2px 7px;border-radius:11px;background:rgba(120,60,140,0.16);border:1px solid rgba(120,60,140,0.45);color:#7a3a8a;cursor:url('/art/help.cur'), help; }
 .condition-chip .cond-dot { width:8px;height:8px;border-radius:50%;flex-shrink:0;box-shadow:0 0 0 1px rgba(0,0,0,0.2); }
-.condition-chip .cond-remove { background:none;border:none;color:inherit;cursor:url('/art/link.cur'), pointer;font-size:0.8rem;line-height:1;opacity:0.6;padding:0 2px; }
-.condition-chip .cond-remove:hover { opacity:1; }
+/* The ✕ that takes a condition off: a small round badge on the chip's corner, shown only
+   while the pointer is on the chip (or the ✕ has keyboard focus), so a row of chips stays
+   clean. A touch screen has no hover, so there it is always shown. */
+.condition-chip .cond-remove { position:absolute;top:-7px;right:-7px;width:15px;height:15px;display:none;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid #5a1a1a;background:#8a2a2a;color:#fff;font-size:0.6rem;line-height:1;cursor:url('/art/link.cur'), pointer; }
+.condition-chip:hover .cond-remove, .condition-chip .cond-remove:focus-visible { display:flex; }
+.condition-chip .cond-remove:hover { background:#b03030; }
+@media (hover: none) { .condition-chip .cond-remove { display:flex; } .conditions-chips { gap:9px; } }
 /* When the creature is out of action, dim the sheet's roll surfaces as a visual cue. */
 .sheet-incapacitated .attacks-table, .sheet-incapacitated #spellChipsCantrip, .sheet-incapacitated .spell-levels-wrap { opacity:0.55; }
 .incapacitated-banner { display:none;margin-top:5px;font-size:0.7rem;font-style:italic;color:var(--red); }
@@ -655,10 +773,24 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 .exh-effect-banner { display:none;margin-top:5px;font-size:0.7rem;font-style:italic;color:#8a2a2a;line-height:1.35; }
 .exh-effect-banner.show { display:block; }
 .exh-effect-banner.death { font-style:normal;font-weight:700;color:#fff;background:#6a1410;border-radius:3px;padding:3px 7px; }
+/* What a homebrew condition does, in words, under the chips (Liquid Courage, Hangover). */
+.cond-note { margin-top:5px;padding:1px 0 1px 7px;border-left:3px solid var(--parchment3);font-size:0.72rem;line-height:1.35;color:var(--ink2); }
+/* The intoxication counter (drinking rules), under the exhaustion track. */
+.intox-block { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid rgba(120,60,140,0.18); }
+.intox-block .cs-label { margin:0; }
+.intox-block .intox-input { width:56px;text-align:center;padding:2px 4px; }
+.intox-half { font-family:'Cinzel',serif;font-size:0.85rem;font-weight:700;color:#8a5a14; }
+.intox-read { font-family:'Cinzel',serif;font-size:0.64rem;letter-spacing:0.04em;color:var(--ink3); }
+.intox-read.on { color:#8a5a14;font-weight:700; }
 .eq-add-row-btn { background:transparent;border:1px dashed rgba(180,100,30,0.3);color:var(--ink3);font-family:'Crimson Pro',serif;font-size:0.75rem;padding:4px 0;border-radius:2px;cursor:url('/art/link.cur'), pointer;margin-top:0.4rem;width:100%;text-align:center;transition:all 0.12s; }
 .eq-add-row-btn:hover { border-color:var(--orange);color:var(--ink); }
 .eq-loc-sel { max-width:100px;font-size:0.72rem!important; }
-.eq-cat-badge { font-family:'Cinzel',serif;font-size:0.58rem;letter-spacing:0.05em;text-transform:uppercase;color:var(--ink3);background:var(--parchment2);border:1px solid var(--parchment3);border-radius:2px;padding:1px 4px;display:inline-block; }
+/* A tab that lists more than one kind of item (Wearing, a container, a mount): a heading per kind,
+   the add buttons side by side, and what it says when it lists nothing. */
+.eq-kind { font-family:'Cinzel',serif;font-size:0.62rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink2);margin:0.7rem 0 0.1rem; }
+.eq-kind:first-child { margin-top:0.1rem; }
+.eq-add-row { display:flex;gap:0.4rem; }
+.eq-empty { text-align:center;color:var(--ink3);padding:1.5rem;font-style:italic;font-family:'Crimson Pro',serif; }
 .eq-add-tab-modal { display:none;position:fixed;inset:0;z-index:500;background:rgba(0,0,0,0.62);align-items:center;justify-content:center; }
 .eq-add-tab-modal.open { display:flex; }
 .eq-add-tab-box { background:var(--parchment);border-radius:6px;padding:1.5rem;min-width:290px;box-shadow:0 8px 40px rgba(0,0,0,0.7); }
@@ -760,6 +892,82 @@ textarea.sb-input { resize: vertical; min-height: 50px; field-sizing: content; }
 .slt-left.slt-none { color: #a33; }
 .slt-edit { width: 30px; background: #fffdf8; border: 1px solid var(--orange); color: var(--ink); font-family: 'Cinzel', serif; font-size: 0.78rem; text-align: center; padding: 1px; border-radius: 2px; }
 
+/* ── SORCERY POINTS + METAMAGIC ──────────────────────────────────────────────
+   Sorcerer only; the whole block is display:none for everyone else, so this
+   never affects another sheet's Spells tab. Shares the slot table's type and
+   palette so it reads as part of the same card rather than a bolted-on widget. */
+.sorc-wrap { border-top: 1px solid var(--parchment3); margin-top: 0.75rem; padding-top: 0.25rem; }
+.sorc-points { display: flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap; font-family: 'Cinzel', serif; }
+.sorc-big { font-size: 1.5rem; font-weight: 700; color: var(--orange); line-height: 1; }
+.sorc-big.sorc-none { color: #a33; }            /* out of points */
+.sorc-of { font-size: 0.8rem; color: var(--ink3); }
+.sorc-spent { font-size: 0.62rem; color: var(--ink3); font-style: italic; margin-left: 0.2rem; }
+.sorc-btns { margin-left: auto; display: flex; gap: 3px; }
+
+.sorc-btn {
+  font-family: 'Cinzel', serif; font-size: 0.7rem; line-height: 1;
+  min-width: 22px; padding: 3px 6px;
+  background: var(--parchment2); color: var(--ink);
+  border: 1px solid var(--parchment3); border-radius: 3px;
+  cursor: url('/art/link.cur'), pointer;
+}
+.sorc-btn:hover:not(:disabled) { border-color: var(--orange); background: var(--parchment3); }
+.sorc-btn:disabled { opacity: 0.35; cursor: default; }
+.sorc-btn.sorc-rest { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.sorc-sub {
+  font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--ink3); margin: 0.7rem 0 0.3rem; font-family: 'Cinzel', serif;
+}
+.sorc-note { text-transform: none; letter-spacing: 0; font-style: italic; opacity: 0.85; }
+
+/* Flexible Casting rows: one chip per slot level, with its price in superscript. */
+.sorc-flex { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; flex-wrap: wrap; }
+.sorc-flex-lbl { font-size: 0.6rem; color: var(--ink3); width: 56px; flex: 0 0 auto; }
+.sorc-chip {
+  font-family: 'Cinzel', serif; font-size: 0.72rem; line-height: 1;
+  padding: 3px 5px; min-width: 30px;
+  background: var(--parchment2); color: var(--ink);
+  border: 1px solid var(--parchment3); border-radius: 3px;
+  cursor: url('/art/link.cur'), pointer;
+}
+.sorc-chip sup { font-size: 0.52rem; color: var(--ink3); margin-left: 1px; }
+.sorc-chip:hover:not(:disabled) { border-color: var(--orange); background: var(--parchment3); }
+.sorc-chip.sorc-off, .sorc-chip:disabled { opacity: 0.3; cursor: default; }
+
+/* Metamagic list. A row is a 3-column grid (pick / cost / use) with the
+   description spanning underneath, so the costs line up down the column however
+   long the names are. */
+.sorc-mm-row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 2px 6px;
+  align-items: center; padding: 3px 4px; border-radius: 3px;
+}
+.sorc-mm-row + .sorc-mm-row { border-top: 1px solid rgba(0,0,0,0.05); }
+.sorc-mm-row.sorc-on { background: rgba(180,100,20,0.07); }
+.sorc-mm-row.sorc-dim { opacity: 0.45; }        /* at the cap, not chosen */
+.sorc-mm-pick { display: flex; align-items: center; gap: 5px; cursor: url('/art/link.cur'), pointer; }
+.sorc-mm-row.sorc-dim .sorc-mm-pick { cursor: default; }
+.sorc-mm-name { font-family: 'Cinzel', serif; font-size: 0.74rem; color: var(--ink); }
+.sorc-mm-cost { font-size: 0.6rem; color: var(--ink3); white-space: nowrap; }
+.sorc-use-gap { width: 30px; }                  /* keeps rows aligned without a button */
+.sorc-btn.sorc-use { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.sorc-mm-desc {
+  grid-column: 1 / -1; font-size: 0.62rem; color: var(--ink2);
+  line-height: 1.3; padding-left: 20px;         /* clears the checkbox */
+}
+.sorc-mm-desc em { color: var(--ink3); }
+.sorc-twin { margin-top: 0.35rem; }
+.sorc-adept { font-family: 'Cinzel', serif; font-size: 0.72rem; color: var(--ink2); margin-top: 0.5rem; }
+.sorc-adept b { color: var(--orange); }
+
+/* Wild Magic: the surge REQUEST (the DM approves every roll) and Bend Luck. */
+.wm-surge-btn { font-family: 'Cinzel', serif; font-size: 0.74rem; letter-spacing: 0.04em; padding: 5px 12px;
+  background: #4a2a6a; color: #f2e6ff; border: 1px solid #6b3fa0; border-radius: 3px; cursor: url('/art/link.cur'), pointer; }
+.wm-surge-btn:hover:not(:disabled) { background: #5d3585; }
+.wm-surge-btn:disabled { opacity: 0.5; cursor: default; }
+.wm-wait { font-family: 'Crimson Pro', serif; font-size: 0.86rem; color: #4a2a6a; font-style: italic; padding: 4px 0; }
+.wm-needs { display: block; margin: 4px 0 6px; font-size: 0.66rem; }
+
 /* ── SCROLLBAR ── */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: #0e0500; }
@@ -776,6 +984,14 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
 .freestyle-hint { font-family: 'Crimson Pro', serif; font-size: 0.82rem; color: var(--ink3); font-style: italic; flex: 1; }
 .cs-input.auto-val { background: rgba(240,228,200,0.28) !important; color: var(--ink3) !important; border-style: dashed !important; cursor: url('/art/pointer.cur'), default; }
 .cs-input.auto-val:focus { border-color: var(--parchment3) !important; outline: none; box-shadow: none; }
+/* spellAbility is a <select>: `readonly` does nothing on one, so setAutoReadonly disables it
+   instead. Keep the parchment look rather than the browser's default grey. */
+select.cs-input { appearance: none; -webkit-appearance: none; cursor: url('/art/link.cur'), pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink3) 50%), linear-gradient(135deg, var(--ink3) 50%, transparent 50%);
+  background-position: calc(100% - 13px) calc(50% + 1px), calc(100% - 8px) calc(50% + 1px);
+  background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 22px; }
+select.cs-input:disabled { opacity: 1; color: var(--ink3); cursor: url('/art/pointer.cur'), default; }
+
 .expertise-cb { accent-color: var(--accent) !important; margin-left: 1px; }
 .skill-row .expertise-cb { opacity: 0.55; transition: opacity 0.12s; }
 .skill-row:has([data-skill-prof]:checked) .expertise-cb { opacity: 1; }
@@ -785,5 +1001,207 @@ input[type=checkbox] { accent-color: var(--orange); cursor: url('/art/link.cur')
 .auto-feature { display: flex; flex-direction: column; gap: 1px; }
 .auto-feature-label { font-family: 'Cinzel', serif; font-size: 0.58rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
 .auto-feature-val { font-family: 'Crimson Pro', serif; font-size: 0.9rem; color: var(--ink); font-weight: 600; }
+/* Subclass features read a shade lighter so the base class still leads. */
+.auto-feature.af-sub .auto-feature-label { color: var(--orange); }
+
+/* Subclass tiles: the summary shows; a click opens the book's full text under it.
+   An open tile takes the card's full width so a long feature stays readable. */
+.auto-feature.af-has-text { cursor: url('/art/link.cur'), pointer; }
+.auto-feature.af-has-text .auto-feature-label::after { content: '▸'; display: inline-block; margin-left: 4px; font-size: 0.6rem; color: var(--ink3); transition: transform 0.15s; }
+.auto-feature.af-open .auto-feature-label::after { transform: rotate(90deg); }
+.auto-feature .af-text { display: none; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--orange); background: var(--parchment2);
+  font-family: 'Crimson Pro', serif; font-size: 0.82rem; line-height: 1.35; color: var(--ink2); white-space: pre-line; cursor: auto; }
+.auto-feature.af-open { grid-column: 1 / -1; }
+.auto-feature.af-open .af-text { display: block; }
+.auto-feature .af-src { margin-top: 4px; font-family: 'Cinzel', serif; font-size: 0.56rem; letter-spacing: 0.06em; color: var(--ink3); }
+
+/* ── CLASS RESOURCE COUNTERS (inside the feature tiles) ── */
+.af-res-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 3px; font-family: 'Cinzel', serif; }
+.af-res-num { font-size: 1.05rem; font-weight: 700; color: var(--orange); line-height: 1; }
+.af-res-of { font-size: 0.66rem; color: var(--ink3); }
+.af-res-empty { color: #a33; }
+.af-res-state { font-family: 'Crimson Pro', serif; font-size: 0.78rem; font-style: italic; color: var(--ink2); }
+.af-res-state.af-armed { color: #2f6b34; font-weight: 700; font-style: normal; }
+.af-res-btns { margin-left: auto; display: inline-flex; gap: 3px; }
+.sorc-btn.af-act { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.05em; }
+/* Tides of Chaos armed: the × that takes the advantage back */
+.sorc-btn.af-act.af-cancel { font-size: 0.85rem; line-height: 1; color: #b03a2e; border-color: #b03a2e; }
+.sorc-btn.af-act.af-cancel:hover { background: #b03a2e; color: #fff; }
+/* Portent: the foretold d20s — click one to use it; used ones stay, struck through */
+.af-portent { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.af-portent-die { min-width: 2em; padding: 2px 5px; border: 1px solid var(--orange); border-radius: 4px; background: var(--parchment, #fbf6ea);
+  font-family: 'Cinzel', serif; font-weight: 700; font-size: 0.9rem; color: var(--orange); cursor: pointer; }
+.af-portent-die:hover:not(:disabled) { background: var(--orange); color: #fff; }
+.af-portent-die.af-portent-used { color: var(--ink3); border-color: var(--ink3); text-decoration: line-through; cursor: default; opacity: 0.6; }
+
+/* Empowered Spell: pick the dice to reroll */
+.emp-dice { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.sorc-chip.emp-die.emp-on { background: var(--orange); color: #fff; border-color: var(--orange); }
+.af-style-sel { font-size: 0.8rem; padding: 2px 3px; margin-top: 2px; width: 100%; }
+.af-style-text { font-family: 'Crimson Pro', serif; font-size: 0.76rem; color: var(--ink2); margin-top: 2px; }
+
+/* One floating popover for tile actions (Lay on Hands, Give, Divine Smite). */
+.af-pop { position: absolute; z-index: 5000; min-width: 220px; max-width: 290px; padding: 8px 9px;
+  background: var(--parchment2); border: 1px solid var(--orange); border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.35); font-family: 'Crimson Pro', serif; }
+.af-pop-title { font-family: 'Cinzel', serif; font-size: 0.68rem; letter-spacing: 0.05em; color: var(--ink2); margin-bottom: 6px; }
+.af-pop-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.af-pop-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.af-pop-num { width: 52px; padding: 2px 3px; font-size: 0.8rem; }
+.af-pop-note { font-size: 0.76rem; color: var(--ink3); font-style: italic; margin-top: 4px; }
+.af-pop-check { display: flex; align-items: center; gap: 5px; font-size: 0.8rem; color: var(--ink2); margin-top: 6px; }
+
+/* Divine Smite on melee attacks. */
+.hub-smite { background: #f3e2b0; border-color: #c9a23a; color: #6b4a00; font-weight: 700; }
+.hub-smite:hover { background: #f8eac2; }
+
+/* A Bardic Inspiration die this sheet is holding (beside the Inspiration Dice). */
+.bardic-insp { display: flex; align-items: center; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
+.bardic-insp .insp-btn { font-size: 0.62rem; padding: 3px 6px; background: #4a2a6a; border-color: #6b3fa0; }
+.bardic-insp .insp-btn:hover { background: #5d3585; }
+.bi-info { font-family: 'Crimson Pro', serif; font-size: 0.74rem; color: var(--ink2); font-style: italic; }
+.bi-x { border: none; background: transparent; color: var(--ink3); font-size: 0.95rem; line-height: 1; padding: 0 3px; cursor: url('/art/link.cur'), pointer; }
+.bi-x:hover { color: #b5452a; }
+
+/* Song of Rest prompt — one card, bottom centre, until answered. */
+.song-prompt { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6000;
+  background: var(--parchment2); border: 2px solid #6b3fa0; border-radius: 6px; padding: 10px 14px;
+  box-shadow: 0 6px 22px rgba(0,0,0,0.4); max-width: min(420px, 90vw); font-family: 'Crimson Pro', serif; }
+.song-title { font-family: 'Cinzel', serif; font-size: 0.82rem; color: #4a2a6a; font-weight: 700; }
+.song-sub { font-size: 0.86rem; color: var(--ink2); margin: 3px 0 8px; }
+.song-btns { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Reminder hints (expertise count, spells known / prepared) — never a block. */
+.exp-hint { font-family: 'Crimson Pro', serif; font-size: 0.7rem; color: #b5852a; text-transform: none; letter-spacing: 0; margin-left: 8px; }
+.spell-count-hint { font-family: 'Crimson Pro', serif; font-size: 0.78rem; color: var(--ink3); margin: 0 0 0.6rem; }
+.spell-count-hint .sch-over { color: #b5852a; font-weight: 600; }
 .auto-features-class-title { font-family: 'Cinzel', serif; font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--orange); padding-top: 0.5rem; margin-top: 0.5rem; border-top: 1px solid var(--parchment3); grid-column: 1/-1; }
 .auto-features-class-title:first-child { padding-top: 0; margin-top: 0; border-top: none; }
+
+/* ── CORE STATS: AC / INITIATIVE / RESTS / PROFICIENCY BONUS ─────────────────
+   Row 1: AC, the inspiration dice. Row 2: initiative, then the two framed boxes
+   (.core-stat-boxes: the rests and the proficiency bonus).
+   Three columns: the AC column, fixed and narrow (62px, so the six inspiration dice
+   fit on one row); a sliver that is exactly as wide as the initiative stepper needs
+   beyond those 62px; and the rest. The dice start right after the AC column (they
+   span the sliver), the stepper spans the AC column and the sliver, so its arrows
+   are never cut and the dice lose no width to it. */
+.core-stat-grid {
+  display: grid;
+  grid-template-columns: 62px auto 1fr;
+  gap: 0.4rem 0.5rem;
+  align-items: start;
+}
+.core-stat-grid > .cs-field { margin: 0; min-width: 0; }
+.core-stat-grid > .core-stat-dice { grid-column: 2 / -1; }
+/* min-width: the cell is never narrower than the stepper, whatever the card's width. */
+.core-stat-grid > .core-stat-init { grid-column: 1 / span 2; min-width: max-content; }
+.core-stat-init .init-wrap { align-self: flex-start; flex: none; }
+.core-stat-init .init-step { flex: 0 0 18px; }
+.core-stat-init .init-val  { flex: 0 0 46px; }
+
+/* The rests and the proficiency bonus: framed like the hit point and passive boxes,
+   set a little to the right of the stepper. Side by side while the card has the room;
+   the second goes under the first when it has not. */
+.core-stat-boxes { grid-column: 3; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.4rem 0.5rem; margin-left: 12px; min-width: 0; }
+.core-stat-box {
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--parchment2); border: 1px solid var(--parchment3); border-radius: 4px;
+  padding: 0.35rem 0.65rem 0.45rem;
+}
+
+/* Inspiration dice: six small boxes that wrap rather than widening the card. */
+/* All six dice on ONE row: nowrap, and each pair sized so 6 × (input + button) plus
+   the gaps fits the grid's right-hand column. Every piece had to give up a few px —
+   at the old 64px per die the row needed 408px and wrapped to a second line. */
+.insp-dice-row { display: flex; gap: 0.22rem; align-items: center; padding-top: 3px; flex-wrap: nowrap; }
+.insp-die { display: inline-flex; align-items: center; gap: 1px; }
+.insp-die input { width: 26px; padding: 1px 1px; text-align: center; font-size: 0.72rem; }
+
+/* The dX label doubles as the spend button. Grey and inert at 0 — you cannot spend a
+   die you do not have — green while any remain. */
+.insp-btn {
+  font-family: 'Cinzel', serif; font-size: 0.58rem; line-height: 1;
+  padding: 3px 3px; border-radius: 3px; white-space: nowrap;
+  border: 1px solid var(--parchment3); background: var(--parchment2);
+  color: var(--ink3); cursor: default;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.insp-btn.insp-has {
+  background: #2f6b34; border-color: #245227; color: #f2fbef; font-weight: 700;
+  cursor: url('/art/link.cur'), pointer;
+}
+.insp-btn.insp-has:hover  { background: #3a8340; }
+.insp-btn.insp-has:active { background: #245227; }
+.insp-btn:disabled { opacity: 1; }   /* grey is the signal, not a faded look */
+
+/* The two rest buttons, inside their frame (each opens the Rest window). */
+.rest-row { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.rest-btn { font-size: 0.62rem; padding: 2px 8px; }
+
+/* ── FLOATING MENUS MUST NEVER RUN OFF THE SCREEN ────────────────────────────
+   Same rule as the map tool's: a popover that grows past the viewport edge hides
+   its own lower rows with no way to reach them. Capping to the viewport and
+   scrolling keeps every row reachable at any window size. */
+.race-choices-popover,
+.loc-autocomplete,
+.condition-add-sel,
+.eq-menu,
+.npc-menu {
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Rest window (Short/Long rest confirmation list) */
+.af-pop.rest-pop { max-width: 340px; }
+.rest-pop .rest-go { font-weight: 600; }
+.rest-pop .rest-none { color: var(--red); font-style: normal; }
+.spell-roll-btn.aux { background: #6a5a2a; color: #fff0c8; }
+.spell-roll-btn.aux:hover { background: #8a7436; }
+.spell-roll-btn.again { padding: 2px 4px; opacity: 0.85; }
+.spell-roll-btn.again:hover { opacity: 1; }
+
+/* Sidebar: two systems. "Recurring" = the party and the NPCs that return (kept until
+   deleted). "Throwaway" = one-encounter NPCs and monsters (DM only), in cooler colours
+   and behind a dashed rule so the two are never confused. */
+.sidebar-system { padding-bottom: 0.3rem; }
+.sys-recurring .add-npc-btn { margin-top: 0.3rem; }
+.sys-recurring > .sidebar-section { color: #c98a4a; }   /* as readable as the Throwaway head */
+.sys-throwaway { margin-top: 0.9rem; padding-top: 0.5rem; border-top: 2px dashed rgba(150,165,190,0.45); background: rgba(110,125,150,0.08); }
+.sys-throwaway-head { color: #9fb0c8; }
+.sys-throwaway-head span { color: #7f8ea3; letter-spacing: 0.05em; }
+.sys-throwaway-note { padding: 0 1rem 0.35rem; font-size: 0.68rem; font-style: italic; color: #7f8ea3; line-height: 1.35; }
+.sys-throwaway-actions { display: flex; gap: 0.4rem; padding: 0 0.8rem 0.3rem; }
+.sys-throwaway-actions > .add-npc-btn, .sys-throwaway-actions > .add-monster-wrap { flex: 1 1 0; width: auto; margin: 0; }
+.sys-throwaway-actions .add-monster-btn { width: 100%; margin: 0; }
+.sys-throwaway .add-npc-btn { background: rgba(150,165,190,0.08); border-color: rgba(150,165,190,0.45); color: #b5c2d6; }
+.sys-throwaway .add-npc-btn:hover { background: rgba(150,165,190,0.2); border-color: #b5c2d6; }
+.throwaway-row { display: flex; align-items: center; }
+.throwaway-row .npc-btn { flex: 1 1 auto; min-width: 0; padding-left: 0.9rem; }
+.throwaway-row .npc-btn-name { color: #b5c2d6; }
+.throwaway-row .npc-btn-type { color: #6f7d92; }
+.tw-act { flex: none; width: 1.45rem; height: 1.45rem; margin-right: 0.3rem; padding: 0; border: 1px solid rgba(150,165,190,0.35); border-radius: 3px; background: none; color: #9fb0c8; font-size: 0.72rem; line-height: 1; cursor: url('/art/link.cur'), pointer; }
+.tw-act:hover { background: rgba(150,165,190,0.2); color: #fff; }
+.tw-act.tw-keep:hover { background: rgba(230,184,79,0.25); border-color: #e6b84f; color: #e6b84f; }
+.tw-act.tw-del:hover { background: rgba(190,70,70,0.3); border-color: rgba(220,90,90,0.7); color: #ffd0d0; }
+.throwaway-empty { padding: 0.35rem 1rem 0.5rem; font-size: 0.7rem; font-style: italic; color: #6f7d92; line-height: 1.35; }
+.clear-throwaway-btn { display: block; width: calc(100% - 1.6rem); margin: 0.5rem 0.8rem 0.6rem; padding: 0.35rem; background: none; border: 1px solid rgba(190,90,90,0.4); border-radius: 3px; color: #c99a9a; font-family: 'Cinzel', serif; font-size: 0.68rem; cursor: url('/art/link.cur'), pointer; }
+.clear-throwaway-btn:hover:not(:disabled) { background: rgba(190,70,70,0.2); color: #ffd0d0; }
+.clear-throwaway-btn:disabled { opacity: 0.4; cursor: url('/art/pointer.cur'), default; }
+
+/* ── Concentration: the spell being held and its Constitution save (the bar above the
+   attacks), and the ◉ on each concentration spell's chip ── */
+.conc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 0.6rem; padding: 6px 8px; border: 1px solid var(--parchment3); border-left: 3px solid #7a5ac0; border-radius: 4px; background: var(--parchment2); font-size: 0.78rem; }
+.conc-bar .conc-mark { color: #7a5ac0; font-size: 0.95rem; line-height: 1; }
+.conc-bar .conc-what { flex: 1 1 auto; min-width: 0; }
+.conc-bar .conc-dmg { display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; opacity: 0.85; }
+.conc-bar .conc-dmg input { width: 48px; padding: 1px 4px; font: inherit; text-align: center; border: 1px solid var(--parchment3); border-radius: 3px; background: rgba(255,255,255,0.5); color: inherit; }
+.conc-bar .conc-end { border: 1px solid rgba(0,0,0,0.2); border-radius: 3px; background: none; padding: 2px 8px; font-family: 'Cinzel', serif; font-size: 0.66rem; color: inherit; cursor: url('/art/link.cur'), pointer; }
+.conc-bar .conc-end:hover { background: rgba(160,60,60,0.15); border-color: rgba(160,60,60,0.5); }
+.conc-bar.conc-alert { border-left-color: #c0522a; box-shadow: 0 0 0 2px rgba(192,82,42,0.35); animation: concPulse 1.1s ease-in-out infinite; }
+@keyframes concPulse { 50% { box-shadow: 0 0 0 4px rgba(192,82,42,0.12); } }
+.spell-conc { background: none; border: 1px solid transparent; border-radius: 8px; color: #2e1f4d; font-size: 0.63rem; line-height: 1; padding: 2px 3px; opacity: 0.6; cursor: url('/art/link.cur'), pointer; }   /* dark ink: readable on every school tint */
+.spell-conc:hover { opacity: 1; }
+.spell-conc.on { opacity: 1; background: #7a5ac0; color: #fff; border-color: rgba(0,0,0,0.18); }
+.ch-apply { display: block; margin: 0.35rem 0 0.7rem; }   /* the Background tab's Apply button: clear of the group below */

@@ -45,11 +45,37 @@
   // and the FIRST die of the (doubled) term is set to its maximum. e.g. on a crit
   //   2d6 + 3  →  [6(max), r, r, r] + 3   (4 dice, first maxed, +3 once)
   //   1d8 + 3  →  [8(max), r]      + 3
-  function rollExpression(expr, crit) {
+  //
+  // opts.rerollBelow (Great Weapon Fighting): a die showing this number or lower is
+  // rerolled ONCE and the new roll kept, even if it is also low. Shown as "2↻5".
+  // The result also carries dice: [{ sides, rolls, sign }] so a caller can react to
+  // individual faces (Spell Bombardment looks for a maximum).
+  //
+  // The text may be a free-typed "Damage / Type" box, so a bare number is a modifier only
+  // when it is written as arithmetic: signed ("+3"), or the very first thing in the text
+  // ("5 fire"). Numbers inside the wording — "(1: Acid, 2: Cold…)", "range 20-60", the
+  // average in "7 (1d8 + 3)" — are left alone (they used to be added to the total).
+  function expressionTerms(expr) {
+    var src = String(expr).toLowerCase();
+    var re = /([+-])?\s*(\d*d\d+|\d+)/g, m, terms = [], skippedEnd = -1;
+    while ((m = re.exec(src))) {
+      if (m[2].indexOf('d') < 0) {
+        var after = src.slice(re.lastIndex);
+        var wording = m[1]
+          ? m.index === skippedEnd                                   // "20-60": the tail of a skipped number
+          : terms.length > 0 || /\S/.test(src.slice(0, m.index)) || /^\s*\(|^[a-z]/.test(after);
+        if (wording) { skippedEnd = re.lastIndex; continue; }
+      }
+      terms.push(m[0]);
+    }
+    return terms;
+  }
+  function rollExpression(expr, crit, opts) {
     if (expr == null) return null;
-    var terms = String(expr).toLowerCase().match(/[+-]?\s*(\d*d\d+|\d+)/g);
-    if (!terms) return null;
-    var total = 0, pieces = [], found = false;
+    var terms = expressionTerms(expr);
+    if (!terms.length) return null;
+    var reroll = parseInt(opts && opts.rerollBelow, 10) || 0;
+    var total = 0, pieces = [], found = false, dice = [];
     terms.forEach(function (raw) {
       var t = raw.replace(/\s+/g, '');
       var sign = t[0] === '-' ? -1 : 1;
@@ -63,10 +89,16 @@
           var count = crit ? n * 2 : n;        // crit: double the number of dice
           if (count > 200) count = 200;
           var rs = rollN(count, sides);
-          if (crit && rs.length) rs[0] = sides;  // crit: first die is maxed
+          var shown = rs.map(String);
+          if (reroll) rs = rs.map(function (v, i) {
+            if (v > reroll) return v;
+            var nv = rollDie(sides); shown[i] = v + '↻' + nv; return nv;
+          });
+          if (crit && rs.length) { rs[0] = sides; shown[0] = String(sides); }  // crit: first die is maxed
           var sub = rs.reduce(function (a, b) { return a + b; }, 0) * sign;
           total += sub;
-          pieces.push((sign < 0 ? '-' : '') + count + 'd' + sides + '[' + rs.join(',') + ']');
+          dice.push({ sides: sides, rolls: rs.slice(), sign: sign });
+          pieces.push((sign < 0 ? '-' : '') + count + 'd' + sides + '[' + shown.join(',') + ']');
         }
       } else {
         var v = parseInt(t, 10);
@@ -74,7 +106,7 @@
       }
     });
     if (!found) return null;
-    return { total: total, detail: pieces.join(' ').replace(/^\+/, '') };
+    return { total: total, detail: pieces.join(' ').replace(/^\+/, ''), dice: dice };
   }
 
   function fmtMod(n) { return (n >= 0 ? '+' : '') + n; }
@@ -141,15 +173,25 @@
     menu.addEventListener('mouseleave', leave);
   }
 
+  // A one-shot advantage for the NEXT d20 roll made in this tab — Tides of Chaos.
+  // Armed by the host tool; consumed by whichever d20 roll comes next. Advantage and
+  // a chosen disadvantage cancel to a straight roll, as in 5e.
+  var armedD20 = null, armListener = null;
+  function armNextD20(note) { armedD20 = note ? { note: String(note) } : null; if (armListener) armListener(!!armedD20); }
+
   // Perform the roll for a trigger and emit it. `hidden` → DM-only entry.
   function doRoll(el, spec, hidden) {
     var mode = spec.d20 ? (el._drMode || 'normal') : 'normal';
+    var armed = spec.d20 ? armedD20 : null;
+    if (armed) { mode = (mode === 'disadv') ? 'normal' : 'adv'; armNextD20(null); }
     var r = spec.roll(mode);
     if (!r) return;
+    if (armed) r.detail = (r.detail || '') + ' (' + armed.note + ')';
     emit({
       who: spec.who ? spec.who() : currentActor,
       action: r.action, mode: spec.d20 ? mode : null,
       total: r.total, detail: r.detail, extra: r.extra || null,
+      mm: r.mm || null,                 // a Metamagic note from the sheet (shown as a banner)
       hidden: !!hidden
     });
   }
@@ -247,12 +289,82 @@
     if (_pingHandler) _pingHandler(b.dataset.ping);
   });
 
+  // ─── VEGAS ───
+  // An attack named "vegas" gets a neon sign in its roll entry. The action text is
+  // built by the host tools as "<attack name> — attack" / "— damage" / "— CRIT damage",
+  // so we match the NAME part (before the em dash) rather than the whole string —
+  // otherwise "Vegas" anywhere in a detail line would set it off.
+  //
+  // Word-boundary matched and case-insensitive, so "Vegas", "vegas strike" and
+  // "Double Vegas" all count, while "Vegasaurus" and "Las Vegas Map Ping" do not.
+  var VEGAS_RE = /\bvegas\b/i;
+
+  function isVegasAttack(e) {
+    if (!e) return false;
+    var action = String(e.action || '');
+    var name = action.split('—')[0];        // text before the em dash = the attack's name
+    if (!VEGAS_RE.test(name)) return false;
+    // Only ATTACK-shaped rolls, not a save or a skill check that happens to be named this.
+    return /attack|damage|cast|heal/i.test(action) || action === name;
+  }
+
+  // Build the collapsed sign element for one entry. Kept out of the innerHTML string
+  // above so the <img> is only created for the rare Vegas roll, not on every render.
+  function vegasSign() {
+    var wrap = document.createElement('div');
+    wrap.className = 'dr-e-vegas';
+    var inner = document.createElement('div');
+    var img = document.createElement('img');
+    img.src = '/art/vegas.svg';
+    img.alt = 'VEGAS';
+    // Decorative: the roll entry already says what happened in text.
+    img.setAttribute('aria-hidden', 'true');
+    inner.appendChild(img);
+    wrap.appendChild(inner);
+    return wrap;
+  }
+
+  // The follow-up control a Wild Magic result carries: a button for the player who
+  // asked (and the DM) when a subtable roll is waiting, otherwise a quiet note.
+  function wildNextHtml(e) {
+    var wm = e.meta && e.meta.wm;
+    if (!wm || !wm.next) return '';
+    var n = wm.next, label = escapeHtml(n.title) + ' (d' + escapeHtml(String(n.die)) + ')';
+    if (n.done) return '<div class="dr-wm-note">✓ ' + label + ' rolled</div>';
+    var mayPress = isDMUser || myChars.indexOf(wm.npcId) >= 0;
+    return mayPress
+      ? '<button type="button" class="dr-wm-next" data-chain="' + escapeHtml(wm.chain) + '">Roll: ' + label + ' ▸</button>'
+      : '<div class="dr-wm-note">waiting for the ' + label + ' roll</div>';
+  }
+
+  // An advantage/disadvantage pair is stored as "d20[a,b→kept]" with a and b in the order
+  // they were ROLLED (never sorted by size). The log marks which die counted without
+  // moving either: the kept die bold, the other struck through. Equal dice: the first.
+  function detailHtml(detail) {
+    return escapeHtml(detail || '').replace(/d20\[(\d+),(\d+)→(\d+)\]/g, function (m, a, b, k) {
+      var first = a === k;
+      var kept = function (v) { return '<b class="dr-kept">' + v + '</b>'; };
+      var drop = function (v) { return '<s class="dr-drop">' + v + '</s>'; };
+      return '<span title="In the order rolled: ' + a + ' then ' + b + '; ' + k + ' counts">d20[' +
+             (first ? kept(a) : drop(a)) + ', ' + (first ? drop(b) : kept(b)) + ']</span>';
+    });
+  }
+
   function renderEntry(e, prepend) {
     if (!listEl) return;
-    if (document.getElementById('dr-entry-' + e.id)) return; // dedupe echoes
+    if (e.ts && e.ts <= clearedAt) return;     // cleared by the DM
+    var sig = JSON.stringify(e.meta || null);
+    var existing = document.getElementById('dr-entry-' + e.id);
+    // dedupe echoes — but an entry whose meta changed (a subtable button that was
+    // just used) is redrawn in place, wherever it sits in the list.
+    if (existing && existing.dataset.sig === sig) return;
     var item = document.createElement('div');
-    item.className = 'dr-entry' + (e.mode === 'adv' ? ' dr-e-adv' : e.mode === 'disadv' ? ' dr-e-disadv' : '') + (e.hidden ? ' dr-e-hidden' : '');
+    var mm = e.meta && e.meta.mm;
+    item.className = 'dr-entry' + (e.mode === 'adv' ? ' dr-e-adv' : e.mode === 'disadv' ? ' dr-e-disadv' : '') + (e.hidden ? ' dr-e-hidden' : '') +
+                     ((e.meta && e.meta.wm) ? ' dr-e-wild' : '') + (mm ? ' dr-e-mm' : '');
     item.id = 'dr-entry-' + e.id;
+    item.dataset.sig = sig;
+    item._entry = e;
     var extra = e.extra ? '<div class="dr-e-extra">' + escapeHtml(e.extra) + '</div>' : '';
     // A hidden roll (DM-only) is badged so the DM knows the players didn't see it.
     var hiddenBadge = e.hidden ? '<span class="dr-e-hidden-badge" title="Hidden — players did not see this roll">🕶 hidden</span>' : '';
@@ -262,14 +374,144 @@
       '<div class="dr-e-action">' + escapeHtml(e.action || '') +
       (e.mode && e.mode !== 'normal' ? ' <span class="dr-e-mode">(' + (e.mode === 'adv' ? 'adv' : 'dis') + ')</span>' : '') +
       '</div>' +
-      '<div class="dr-e-detail">' + escapeHtml(e.detail || '') + '</div>' + extra + pingBtn(e);
+      // Metamagic: a banner right under the action, so it reads before the dice do.
+      (mm ? '<div class="dr-mm"><span class="dr-mm-tag">✦ METAMAGIC</span> <b>' + escapeHtml(mm.name || '') + '</b>' +
+            (mm.pts ? ' <span class="dr-mm-pts">' + escapeHtml(String(mm.pts)) + (mm.pts == 1 ? ' pt' : ' pts') + '</span>' : '') +
+            (mm.effect ? '<div class="dr-mm-eff">' + escapeHtml(mm.effect) + '</div>' : '') + '</div>' : '') +
+      '<div class="dr-e-detail">' + detailHtml(e.detail) + '</div>' + extra + pingBtn(e) + wildNextHtml(e);
+    // A "vegas" attack lights up: the entry takes a neon rail and a sign unfolds under it.
+    // Appended as a real element (not part of the innerHTML above) so the <img> is built
+    // only for these rolls. The open class is set on the next frame so the collapsed
+    // start state is painted first and the transition actually runs.
+    if (isVegasAttack(e)) {
+      item.classList.add('dr-e-vegas-hit');
+      var sign = vegasSign();
+      item.appendChild(sign);
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { sign.classList.add('dr-vegas-in'); });
+      });
+    }
+    if (existing) { existing.parentNode.replaceChild(item, existing); return; }
     // Newest always sits on top: live rolls prepend, and history is iterated oldest→newest
     // and prepended too, so the final order is newest-first either way.
     listEl.insertBefore(item, listEl.firstChild);
   }
 
+  // ── WILD MAGIC: the DM's approval prompts and the player's waiting state ──
+  // The surge table is secret and rolled on the server. A player's press is only a
+  // REQUEST: it shows here for the DM (approve / decline) and, for the player who
+  // asked, as a "waiting for DM approval" line — nothing reaches the shared log until
+  // the DM approves. Controlled Chaos choices appear here for that player and the DM.
+  var wild = { requests: [], choices: [] };
+  var myChars = [];          // sheets this viewer controls (from /api/whoami)
+  var wildBusy = false;
+
+  function fetchWild() {
+    return fetch('/api/wild-magic/state', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        wild = { requests: d.requests || [], choices: d.choices || [] };
+        renderWild();
+        // Tell the host page too (the NPC tool's "waiting for DM approval" line), so it
+        // stays right even when the live stream is down and only this poll gets through.
+        try { document.dispatchEvent(new CustomEvent('dr-wild-state', { detail: d })); } catch (_) {}
+      })
+      .catch(function () {});
+  }
+
+  function renderWild() {
+    var host = document.getElementById('dr-wild');
+    if (!host) return;
+    var html = '';
+    wild.requests.forEach(function (r) {
+      html += isDMUser
+        ? '<div class="dr-wild-card"><div class="dr-wild-title">✦ ' + escapeHtml(r.who) + ' asks for a Wild Magic roll</div>' +
+          '<div class="dr-wild-btns"><button type="button" class="dr-wild-yes" data-wm-decide="' + escapeHtml(r.id) + '" data-yes="1">Approve &amp; roll</button>' +
+          '<button type="button" class="dr-wild-no" data-wm-decide="' + escapeHtml(r.id) + '" data-yes="0">Decline</button></div></div>'
+        : '<div class="dr-wild-card dr-wild-wait"><div class="dr-wild-title">✦ ' + escapeHtml(r.who) + ': Wild Magic</div>' +
+          '<div class="dr-wild-sub">⏳ Waiting for DM approval — the result appears here once the DM allows the roll.</div></div>';
+    });
+    wild.choices.forEach(function (c) {
+      html += '<div class="dr-wild-card"><div class="dr-wild-title">✦ ' + escapeHtml(c.who) + ' — Controlled Chaos: choose one</div>';
+      c.options.forEach(function (o, i) {
+        html += '<button type="button" class="dr-wild-opt" data-wm-chain="' + escapeHtml(c.chain) + '" data-pick="' + i + '">' +
+                '<b>' + escapeHtml(String(o.n)) + '</b> ' + escapeHtml(o.text) + '</button>';
+      });
+      html += '</div>';
+    });
+    host.innerHTML = html;
+    host.style.display = html ? '' : 'none';
+    // The DM must notice a request even with the log closed: badge the handle.
+    var handle = document.getElementById('dr-handle');
+    if (handle) handle.classList.toggle('dr-handle-alert', isDMUser && wild.requests.length > 0);
+  }
+
+  function wildPost(url, body) {
+    if (wildBusy) return Promise.resolve();
+    wildBusy = true;
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok && d && d.error) toast(escapeHtml(d.error)); }); })
+      .catch(function () {})
+      .then(function () { wildBusy = false; return fetchWild(); });
+  }
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest && ev.target.closest('[data-wm-decide],[data-wm-chain],.dr-wm-next');
+    if (!t) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (t.dataset.wmDecide) return wildPost('/api/wild-magic/' + encodeURIComponent(t.dataset.wmDecide) + '/decide', { approve: t.dataset.yes === '1' });
+    if (t.dataset.wmChain)  return wildPost('/api/wild-magic/chain/' + encodeURIComponent(t.dataset.wmChain) + '/choose', { pick: parseInt(t.dataset.pick, 10) || 0 });
+    if (t.classList.contains('dr-wm-next')) {
+      t.disabled = true; t.textContent = 'rolling…';
+      wildPost('/api/wild-magic/chain/' + encodeURIComponent(t.dataset.chain) + '/next');
+    }
+  });
+
+  // A small corner notice (same corner as ping toasts).
+  function toast(html, ms) {
+    var host = document.getElementById('dr-ping-toasts');
+    if (!host) { host = document.createElement('div'); host.id = 'dr-ping-toasts'; document.body.appendChild(host); }
+    var t = document.createElement('div');
+    t.className = 'dr-ping-toast dr-wild-toast';
+    t.innerHTML = '<span class="dr-ping-who">' + html + '</span>';
+    host.appendChild(t);
+    setTimeout(function () { t.classList.add('dr-ping-out'); }, (ms || 6000) - 400);
+    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, ms || 6000);
+  }
+
+  // A 'wm-state' event from the host page's stream: re-read the (audience-filtered)
+  // state, and tell the right person what just happened.
+  function ingestWild(d) {
+    d = d || {};
+    if (d.asked && isDMUser) toast('✦ ' + escapeHtml(d.asked.who) + ' asks for a Wild Magic roll — open the dice log to approve', 9000);
+    if (d.decided && !isDMUser) toast(d.decided.approved
+      ? '✦ The DM approved ' + escapeHtml(d.decided.who) + '’s Wild Magic roll'
+      : '✦ The DM declined ' + escapeHtml(d.decided.who) + '’s Wild Magic roll');
+    fetchWild();
+  }
+
+  // Redraw every Wild Magic entry (who may press its button depends on myChars).
+  function refreshWildEntries() {
+    if (!listEl) return;
+    Array.prototype.slice.call(listEl.querySelectorAll('.dr-e-wild')).forEach(function (el) {
+      if (el._entry) { el.dataset.sig = ''; renderEntry(el._entry, false); }
+    });
+  }
+
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // Panel open/closed, remembered for this tab. Every access is wrapped: storage
+  // throws outright in some privacy modes, and a dice log that cannot be opened
+  // because remembering it failed would be a worse bug than the one being fixed.
+  var DR_OPEN_KEY = 'dr-panel-open';
+  function drPanelWasOpen() {
+    try { return sessionStorage.getItem(DR_OPEN_KEY) === '1'; } catch (_) { return false; }
+  }
+  function drRememberPanel(open) {
+    try { sessionStorage.setItem(DR_OPEN_KEY, open ? '1' : '0'); } catch (_) {}
   }
 
   function buildPanel() {
@@ -280,11 +522,19 @@
 
     panelEl = document.createElement('div');
     panelEl.id = 'dr-panel';
-    panelEl.className = 'dr-collapsed';
+    // Remember whether the log was open. A reload — the live-reload that fires
+    // when a source file changes, or any ordinary refresh — used to drop the panel
+    // back to collapsed, so anyone watching the rolls had to reopen it every time.
+    // The rolls themselves were never lost (they come from /api/rolls); it was
+    // only this one bit of UI state, and it lives in the DOM and nowhere else.
+    //
+    // sessionStorage, not localStorage: "I had the log open" belongs to this tab's
+    // session. A tab opened fresh tomorrow should start tidy.
+    panelEl.className = (drPanelWasOpen() ? '' : 'dr-collapsed');
     panelEl.innerHTML =
       '<button id="dr-handle" title="Show / hide dice log">🎲<span>ROLLS</span></button>' +
       '<div class="dr-panel-inner">' +
-      '  <div class="dr-panel-head"><span>Dice Log</span><button id="dr-clear" title="Clear (local view)">clear</button></div>' +
+      '  <div class="dr-panel-head"><span>Dice Log</span><button id="dr-clear" type="button" title="Clear the roll log for everyone (DM only)" style="display:none">clear</button></div>' +
       // Dice demon: type any expression and roll it. The parser behind every other
       // button in the app already handles arbitrary sides and modifiers, so this is
       // a way IN to it rather than new dice logic — 1d7 and 5d19+4 work because
@@ -300,6 +550,7 @@
       '    </div>' +
       '    <div class="dr-demon-note" id="dr-demon-note"></div>' +
       '  </div>' +
+      '  <div class="dr-wild" id="dr-wild" style="display:none"></div>' +
       '  <div class="dr-list" id="dr-list"></div>' +
       // The panel holds the recent tail; the DB keeps the full retention window.
       '  <button id="dr-older" title="Load the rest of the saved history">↑ older rolls</button>' +
@@ -308,6 +559,7 @@
     listEl = document.getElementById('dr-list');
     document.getElementById('dr-handle').addEventListener('click', function () {
       panelEl.classList.toggle('dr-collapsed');
+      drRememberPanel(!panelEl.classList.contains('dr-collapsed'));
     });
     // ── dice demon ──
     // Rolls whatever is typed and posts it like any other roll, so it lands in the
@@ -355,12 +607,55 @@
     // Clear the complaint as soon as the expression is edited.
     demonIn.addEventListener('input', function () { demonNote.textContent = ''; });
 
-    document.getElementById('dr-clear').addEventListener('click', function () {
-      if (listEl) listEl.innerHTML = '';
-      var ob = document.getElementById('dr-older');
-      if (ob) { ob.style.display = ''; ob.disabled = false; ob.textContent = '↑ older rolls'; }
+    // DM only. It clears the log for EVERYONE (the server keeps a "cleared at" mark
+    // and every panel drops what is older), so it asks once more before it fires:
+    // the first click turns the button red, a second click within 4 s clears.
+    var clearBtn = document.getElementById('dr-clear'), clearArmTimer = null;
+    function disarmClear() {
+      clearTimeout(clearArmTimer); clearArmTimer = null;
+      clearBtn.classList.remove('dr-clear-arm'); clearBtn.textContent = 'clear';
+    }
+    clearBtn.addEventListener('click', function () {
+      if (!isDMUser) return;
+      if (!clearArmTimer) {
+        clearBtn.classList.add('dr-clear-arm');
+        clearBtn.textContent = 'clear for everyone?';
+        clearArmTimer = setTimeout(disarmClear, 4000);
+        return;
+      }
+      disarmClear();
+      clearBtn.disabled = true;
+      fetch('/api/rolls/clear', { method: 'POST' })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) {
+          if (r.ok) applyClear(d.clearedAt);
+          else toast(escapeHtml((d && d.error) || "couldn't clear the log"));
+        }); })
+        .catch(function () { toast("couldn't reach the server — log not cleared"); })
+        .then(function () { clearBtn.disabled = false; });
     });
+    syncClearBtn();
     document.getElementById('dr-older').addEventListener('click', loadFullHistory);
+  }
+
+  // ── the DM's clear ──
+  // The server answers every /api/rolls with clearedAt, and sends 'dr-clear' live.
+  // Anything at or before that mark is dropped from the list and never drawn again,
+  // so neither the poll nor a replayed stream event can bring a cleared roll back.
+  var clearedAt = 0;
+  function applyClear(t) {
+    t = Number(t) || 0;
+    if (t <= clearedAt) return;
+    clearedAt = t;
+    if (listEl) Array.prototype.slice.call(listEl.children).forEach(function (el) {
+      var e = el._entry;
+      if (!e || !(e.ts > t)) el.parentNode.removeChild(el);
+    });
+    var ob = document.getElementById('dr-older');
+    if (ob) { ob.style.display = ''; ob.disabled = false; ob.textContent = '↑ older rolls'; }
+  }
+  function syncClearBtn() {
+    var b = document.getElementById('dr-clear');
+    if (b) b.style.display = isDMUser ? '' : 'none';
   }
 
   // Pull everything still inside the server's retention window (2 weeks). renderEntry
@@ -372,6 +667,7 @@
     return fetch('/api/rolls?all=1', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        applyClear(d.clearedAt);
         var before = listEl ? listEl.children.length : 0;
         (d.rolls || []).forEach(function (e) { renderEntry(e, false); });
         var added = (listEl ? listEl.children.length : 0) - before;
@@ -390,6 +686,7 @@
   // fetching the same history repeatedly only ever adds rolls we haven't shown yet.
   function loadHistory() {
     return fetch('/api/rolls').then(function (r) { return r.json(); }).then(function (d) {
+      applyClear(d.clearedAt);
       // Oldest→newest so prepending leaves the newest on top; already-shown ids are skipped.
       (d.rolls || []).forEach(function (e) { renderEntry(e, false); });
     }).catch(function () {});
@@ -417,6 +714,7 @@
     return (h && typeof h.isHealthy === 'function' && h.isHealthy()) ? POLL_SLOW_MS : POLL_MS;
   }
   function pollTick() {
+    if (isDMUser || wild.requests.length || wild.choices.length) fetchWild();
     loadHistory().then(function () { pollTimer = setTimeout(pollTick, pollDelay()); },
                        function () { pollTimer = setTimeout(pollTick, pollDelay()); });
   }
@@ -434,6 +732,13 @@
     buildPanel();
     loadHistory();
     startPolling();
+    fetchWild();
+    // Which sheets this viewer controls decides who may press a Wild Magic follow-up.
+    fetch('/api/whoami', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (w) {
+      var p = w && w.player;
+      myChars = p ? (Array.isArray(p.characterIds) && p.characterIds.length ? p.characterIds : (p.characterId ? [p.characterId] : [])) : [];
+      refreshWildEntries();
+    }).catch(function () {});
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
@@ -451,6 +756,8 @@
     '.dr-panel-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#0e0a04;color:#e8c96a;font-family:Cinzel,serif;font-size:.8rem;letter-spacing:.06em;border-bottom:1px solid #3a2a0a}',
     '#dr-clear{background:none;border:1px solid #3a2a0a;color:#8a6a30;border-radius:3px;font-size:.6rem;padding:2px 7px;cursor:url(\'/art/link.cur\'), pointer;letter-spacing:.05em}',
     '#dr-clear:hover{color:#e8c96a;border-color:#6a4a10}',
+    '#dr-clear.dr-clear-arm{color:#f0c0ba;border-color:#c04a44;background:rgba(192,74,68,.18)}',
+    '#dr-clear:disabled{opacity:.5;cursor:default}',
     // See .cp-list in combat-panel.js: min-height:0 is required for a flex child to scroll
     // inside a max-height flex column, otherwise the list overflows and the top is cut off.
     '.dr-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;padding:6px;display:flex;flex-direction:column;gap:5px}',
@@ -475,6 +782,8 @@
     '.dr-e-mode{color:#8a7a50;font-style:italic}',
     '.dr-e-detail{font-family:Consolas,monospace;font-size:.62rem;color:#7f7050;margin-top:2px;word-break:break-word}',
     '.dr-e-extra{font-size:.66rem;color:#9a8a5a;font-style:italic;margin-top:2px}',
+    // The die that did not count stays readable: struck through, not faded out.
+    '.dr-kept{color:#f0e6c8;font-weight:700}.dr-drop{color:#a39370}',
     // ── dice demon ──
     // Sits between the panel header and the log, so it is the first thing under
     // the title and never scrolls away with the entries.
@@ -530,6 +839,50 @@
     // Markup, behaviour and animation live in sword-button.js, shared with the
     // docked attacks panel. Only the padding is set here.
     '.hub-udmg{padding:2px 7px}',
+    // ── VEGAS attack celebration ──
+    // A neon sign that plays inside the roll entry when an attack named "vegas" lands.
+    // The art is /art/vegas.svg, loaded in an <img> so its internal SMIL animation runs
+    // without its markup (and its ids, e.g. #glow) colliding with the host page.
+    // grid-template-rows 0fr->1fr animates the height without hard-coding a pixel value,
+    // so the entry expands smoothly whatever the panel width.
+    '.dr-e-vegas{display:grid;grid-template-rows:0fr;opacity:0;margin-top:0;' +
+      'transition:grid-template-rows .45s ease,opacity .45s ease,margin-top .45s ease}',
+    '.dr-e-vegas.dr-vegas-in{grid-template-rows:1fr;opacity:1;margin-top:5px}',
+    '.dr-e-vegas>div{overflow:hidden;min-height:0}',
+    '.dr-e-vegas img{display:block;width:100%;height:auto;border-radius:3px;' +
+      'background:radial-gradient(ellipse at center,#241a3a 0%,#0d0a16 70%)}',
+    // The entry itself gets a neon rail while its sign is playing.
+    '.dr-entry.dr-e-vegas-hit{border-left-color:#ff2d55;' +
+      'background:linear-gradient(90deg,rgba(155,89,182,.20),rgba(28,21,9,0))}',
+    // Reduced-motion: show the sign, skip the expand/fade.
+    '@media (prefers-reduced-motion: reduce){' +
+      '.dr-e-vegas{transition:none;grid-template-rows:1fr;opacity:1;margin-top:5px}}',
+    // ── Wild Magic ──
+    '.dr-wild{padding:6px 8px;border-bottom:1px solid #3a2a0a;background:#1a1024;display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}',
+    '.dr-wild-card{border:1px solid #6b3fa0;border-radius:4px;padding:6px 7px;background:rgba(120,60,180,.14)}',
+    '.dr-wild-card.dr-wild-wait{border-style:dashed}',
+    '.dr-wild-title{color:#e2c8ff;font-size:.74rem;font-weight:600;margin-bottom:4px}',
+    '.dr-wild-sub{color:#bfa8d8;font-size:.66rem;line-height:1.35}',
+    '.dr-wild-btns{display:flex;gap:6px}',
+    '.dr-wild-btns button,.dr-wild-opt,.dr-wm-next{font:inherit;font-size:.68rem;border-radius:3px;padding:3px 8px;cursor:url(\'/art/link.cur\'), pointer}',
+    '.dr-wild-yes{background:#3e7a3a;border:1px solid #5aa055;color:#f2fbef}',
+    '.dr-wild-no{background:#3a1e1e;border:1px solid #7a3a3a;color:#f0c8c8}',
+    '.dr-wild-opt{display:block;width:100%;text-align:left;margin-top:4px;background:#2a1a3a;border:1px solid #6b3fa0;color:#ecdcff;line-height:1.3}',
+    '.dr-wild-opt b{color:#ffd24a;margin-right:4px}',
+    '.dr-entry.dr-e-wild{border-left-color:#9b59b6;background:linear-gradient(90deg,rgba(155,89,182,.18),rgba(28,21,9,0))}',
+    // Metamagic: a teal rail and a banner under the action naming the option, its cost and effect.
+    '.dr-entry.dr-e-mm{border-left-width:4px;border-left-color:#2fb5a8;background:linear-gradient(90deg,rgba(47,181,168,.16),rgba(28,21,9,0))}',
+    '.dr-mm{margin:3px 0 2px;padding:3px 6px;border:1px solid rgba(47,181,168,.45);border-radius:3px;background:rgba(47,181,168,.10);font-size:.68rem;color:#c8f0ea}',
+    '.dr-mm-tag{font-size:.56rem;letter-spacing:.1em;color:#5fe0d2;font-weight:700}',
+    '.dr-mm-pts{font-size:.6rem;color:#8fd8cf}',
+    '.dr-mm-eff{margin-top:1px;font-style:italic;color:#a9e6de}',
+    '.dr-wm-next{margin-top:5px;background:#4a2a6a;border:1px solid #9b59b6;color:#f2e6ff}',
+    '.dr-wm-next:hover:not(:disabled){background:#5d3585}',
+    '.dr-wm-next:disabled{opacity:.6}',
+    '.dr-wm-note{margin-top:4px;font-size:.62rem;color:#bfa8d8;font-style:italic}',
+    '#dr-handle.dr-handle-alert{background:#4a2a6a;color:#ffd24a;animation:drWildPulse 1.4s ease-in-out infinite}',
+    '@keyframes drWildPulse{50%{box-shadow:-2px 0 14px rgba(255,210,74,.7)}}',
+    '.dr-wild-toast{border-color:#9b59b6}',
     (window.SwordButton ? window.SwordButton.css('hub-udmg', { height: 14, boxWidth: 62 }) : '')
   ].join('\n');
 
@@ -567,10 +920,24 @@
     setActor: function (name) { currentActor = name || 'Someone'; },
     getActor: function () { return currentActor; },
     // Host tools call this once whoami resolves so only the DM can hide rolls.
-    setDM: function (v) { isDMUser = !!v; },
+    // Redraws what depends on it: the Wild Magic prompts and the follow-up buttons
+    // (history can render before the host page knows who is looking).
+    setDM: function (v) { isDMUser = !!v; refreshWildEntries(); renderWild(); syncClearBtn(); },
     // Called by the host tool when a roll event arrives on its MAIN SSE stream.
     // The roll log no longer opens its own EventSource: each extra persistent SSE
     // consumes one of the browser's ~6 connections-per-origin, which starved tabs.
-    ingestRemote: function (entry) { try { if (entry && entry.id) renderEntry(entry, true); } catch (_) {} }
+    ingestRemote: function (entry) { try { if (entry && entry.id) renderEntry(entry, true); } catch (_) {} },
+    // An existing entry changed (a Wild Magic follow-up was used): redraw it in place.
+    ingestUpdate: function (entry) { try { if (entry && entry.id) renderEntry(entry, false); } catch (_) {} },
+    // The DM cleared the log ('dr-clear' on the host page's stream).
+    ingestClear: function (t) { try { applyClear(t); } catch (_) {} },
+    // A 'wm-state' event arrived on the host page's stream.
+    ingestWild: ingestWild,
+    refreshWild: fetchWild,
+    // Tides of Chaos: the next d20 roll in this tab gets advantage.
+    armNextD20: armNextD20,
+    isArmed: function () { return !!armedD20; },
+    onArmChange: function (fn) { armListener = fn; },
+    toast: toast
   };
 })();

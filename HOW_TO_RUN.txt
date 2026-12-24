@@ -21,6 +21,7 @@ STARTING THE SERVER
 ACCESSING THE TOOLS
   DM map / atlas      http://localhost:3000
   DM NPC tool         http://localhost:3000/npcs/npc_tool.html
+  DM database tool    http://localhost:3000/db_edit_tool.html
 
   The showcase runs locally only — there is no player-facing tunnel.
   To change the port, set the PORT environment variable before starting:

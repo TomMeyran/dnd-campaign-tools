@@ -11,10 +11,18 @@ const assert = require('node:assert');
 const { spawn } = require('node:child_process');
 const http = require('node:http');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 
 const PORT = 3997;
 const BASE = `http://127.0.0.1:${PORT}`;
-const SERVER = path.join(__dirname, '..', 'server.js');
+const ROOT = path.join(__dirname, '..');
+const SERVER = path.join(ROOT, 'server.js');
+
+// The server under test works on a COPY of the demo database and writes its log to a
+// temp file, so running the suite never changes a file of the repository.
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-smoke-'));
+const DB_COPY = path.join(TMP, 'map_data.db');
 
 let child;
 
@@ -93,16 +101,27 @@ async function waitForServer(retries = 40) {
 }
 
 test.before(async () => {
+  fs.copyFileSync(path.join(ROOT, 'map_tool', 'map_data.db'), DB_COPY);
   child = spawn(process.execPath, [SERVER], {
-    cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT) },
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      CAMPAIGN_DB_FILE: DB_COPY,
+      CAMPAIGN_LOG_FILE: path.join(TMP, 'server.log'),
+    },
     stdio: 'ignore',
   });
   await waitForServer();
 });
 
-test.after(() => {
-  if (child) child.kill();
+test.after(async () => {
+  if (child) {
+    const gone = new Promise((r) => child.once('exit', r));
+    child.kill();
+    await gone;   // the copy can only be deleted once the server has let go of it
+  }
+  fs.rmSync(TMP, { recursive: true, force: true });
 });
 
 test('root redirects to the map tool page', async () => {
@@ -132,6 +151,22 @@ test('NPC tool page is served', async () => {
   const r = await get('/npcs/npc_tool.html');
   assert.strictEqual(r.status, 200);
   assert.match(r.body.toLowerCase(), /<html/);
+});
+
+test('the database edit tool page is served', async () => {
+  const r = await get('/db_edit_tool.html');
+  assert.strictEqual(r.status, 200);
+  assert.match(r.body.toLowerCase(), /<html/);
+});
+
+test('server-side files are never served, whoever asks', async () => {
+  // The web root holds the server's own source, its config and the database. The
+  // static handler must refuse them even to the DM (this test runs as the DM).
+  for (const p of ['/server.js', '/specificUser.js', '/package.json', '/map_data.db', '/map_tool/map_data.db', '/README.md', '/.gitignore']) {
+    const r = await get(p);
+    assert.ok(r.status === 403 || r.status === 404, `${p} answered ${r.status}`);
+    assert.ok(!/require\(|"dependencies"|SQLite format/.test(r.body), `${p} leaked its content`);
+  }
 });
 
 test('tunnel-url API returns JSON (null when no tunnel)', async () => {
@@ -189,11 +224,14 @@ test('SSE stream sets the headers a tunnel needs', async () => {
 });
 
 test('SSE events carry ids and are replayed via Last-Event-ID', async () => {
-  const setRound = (round) => postJson('/api/combat', { state: { combatants: [], activeIdx: 0, round, active: true } });
+  // Dice rolls are the events every client receives, so they are the ones the server
+  // numbers and keeps for replay. (Combat state is sent in two versions, the DM's and
+  // the players', and is deliberately left out of the replay buffer.)
+  const roll = (n) => postJson('/api/roll', { who: 'Smoke test', action: 'replay-' + n, total: n, detail: 'd20' });
 
   // Connect, take one event, and note the last id we saw.
   const s1 = await openSse('/api/npc-events');
-  await setRound(11);
+  await roll(11);
   await wait(400);
   const ids = [...s1.read().matchAll(/id: (\d+)/g)].map((m) => Number(m[1]));
   s1.stop();
@@ -201,8 +239,8 @@ test('SSE events carry ids and are replayed via Last-Event-ID', async () => {
   const lastSeen = ids[ids.length - 1];
 
   // While "disconnected", two more events happen.
-  await setRound(12);
-  await setRound(13);
+  await roll(12);
+  await roll(13);
   await wait(200);
 
   // Reconnecting with Last-Event-ID must hand back exactly what was missed —
@@ -214,9 +252,32 @@ test('SSE events carry ids and are replayed via Last-Event-ID', async () => {
   const replayed = [...raw.matchAll(/id: (\d+)/g)].map((m) => Number(m[1]));
   assert.ok(replayed.length >= 2, `expected the missed events to be replayed, got ${JSON.stringify(replayed)}`);
   assert.ok(replayed.every((id) => id > lastSeen), 'must replay only events newer than Last-Event-ID');
-  assert.match(raw, /"round":12/);
-  assert.match(raw, /"round":13/);
+  assert.match(raw, /"action":"replay-12"/);
+  assert.match(raw, /"action":"replay-13"/);
 });
+
+test('combat state is sent live but is not replayable', async () => {
+  // A replayed combat event could hand a player the DM's version of the fight.
+  const s1 = await openSse('/api/npc-events');
+  await roll0();
+  await wait(300);
+  const ids = [...s1.read().matchAll(/id: (\d+)/g)].map((m) => Number(m[1]));
+  s1.stop();
+  const lastSeen = ids[ids.length - 1];
+
+  await postJson('/api/combat', { state: { combatants: [], activeIdx: 0, round: 21, active: true } });
+  await wait(200);
+
+  const s2 = await openSse('/api/npc-events', { 'Last-Event-ID': String(lastSeen) });
+  await wait(400);
+  const raw = s2.read();
+  s2.stop();
+  assert.ok(!/"round":21/.test(raw), 'combat state must not come back in a replay');
+  const now = JSON.parse((await get('/api/combat')).body);
+  assert.strictEqual(now.state.round, 21, 'the state itself was stored');
+});
+
+function roll0() { return postJson('/api/roll', { who: 'Smoke test', action: 'marker', total: 1, detail: 'd20' }); }
 
 test('a fresh SSE connection gets no replay backlog', async () => {
   const s = await openSse('/api/npc-events');

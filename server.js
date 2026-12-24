@@ -5,12 +5,17 @@ const fs        = require('fs');
 const crypto    = require('crypto');
 const initSqlJs = require('sql.js');
 
-const { PORT, DISCORD_BOT_SECRET, DM_KEY } = require('./specificUser');
+const { PORT: CONFIG_PORT, DISCORD_BOT_SECRET, DM_KEY } = require('./specificUser');
+// TEST HOOK: CAMPAIGN_TEST_PORT runs a second copy of the server beside the live one
+// (used together with CAMPAIGN_DB_FILE so tests never touch the campaign database).
+// Unset in normal use; start.ps1 reads the port from specificUser.js as before.
+const PORT = Number(process.env.CAMPAIGN_TEST_PORT) || CONFIG_PORT;
 const BOT_SECRET = DISCORD_BOT_SECRET || '';
 const DM_KEY_VALUE = DM_KEY || '';
 
 // DB lives next to the map tool content so existing game state is preserved.
-const DB_FILE  = path.join(__dirname, 'map_tool', 'map_data.db');
+// CAMPAIGN_DB_FILE (test hook): point a throwaway server at a COPY of the database.
+const DB_FILE  = process.env.CAMPAIGN_DB_FILE || path.join(__dirname, 'map_tool', 'map_data.db');
 
 // Portraits are split by what they depict:
 //   npcs/images/   — characters and NPCs (one portrait per sheet)
@@ -34,7 +39,7 @@ if (!fs.existsSync(LOCATIONS_IMG_DIR)) fs.mkdirSync(LOCATIONS_IMG_DIR, { recursi
 const app    = express();
 
 let db;
-let _SQL = null;   // the initialised sql.js module, kept so reloadFromDisk() can rebuild `db`
+let _SQL = null;   // the initialised sql.js module, kept so reloadAndReplay() can rebuild `db`
 
 //  DATABASE
 async function openDb() {
@@ -47,7 +52,7 @@ async function openDb() {
     : new SQL.Database();
   rememberMtime();   // baseline for external-edit detection
 
-  db.run(`CREATE TABLE IF NOT EXISTS town_state (
+  dbWrite(`CREATE TABLE IF NOT EXISTS town_state (
     town       TEXT PRIMARY KEY,
     player_vis TEXT NOT NULL DEFAULT '{"houses":{},"npcs":{}}',
     npc_edits  TEXT NOT NULL DEFAULT '{}',
@@ -55,7 +60,7 @@ async function openDb() {
     house_pos  TEXT NOT NULL DEFAULT '{}',
     loc_pos    TEXT NOT NULL DEFAULT '{}'
   )`);
-  db.run(`CREATE TABLE IF NOT EXISTS town_content (
+  dbWrite(`CREATE TABLE IF NOT EXISTS town_content (
     town              TEXT PRIMARY KEY,
     name              TEXT    NOT NULL DEFAULT '',
     map_image         TEXT    NOT NULL DEFAULT '',
@@ -65,14 +70,14 @@ async function openDb() {
     town_locations    TEXT    NOT NULL DEFAULT '[]',
     house_map_default TEXT    NOT NULL DEFAULT '{}'
   )`);
-  db.run(`CREATE TABLE IF NOT EXISTS region_content (
+  dbWrite(`CREATE TABLE IF NOT EXISTS region_content (
     region               TEXT PRIMARY KEY,
     name                 TEXT NOT NULL DEFAULT '',
     map_image            TEXT NOT NULL DEFAULT '',
     locations            TEXT NOT NULL DEFAULT '[]',
     location_map_default TEXT NOT NULL DEFAULT '{}'
   )`);
-  db.run(`CREATE TABLE IF NOT EXISTS npc_sheets (
+  dbWrite(`CREATE TABLE IF NOT EXISTS npc_sheets (
     npc_id        TEXT PRIMARY KEY,
     name          TEXT NOT NULL DEFAULT '',
     type          TEXT NOT NULL DEFAULT 'character',
@@ -82,13 +87,24 @@ async function openDb() {
     notes         TEXT NOT NULL DEFAULT '[]',
     player_notes  TEXT NOT NULL DEFAULT '[]'
   )`);
-  try { db.run("ALTER TABLE npc_sheets ADD COLUMN location TEXT NOT NULL DEFAULT ''"); } catch(_) {}
-  try { db.run("ALTER TABLE npc_sheets ADD COLUMN premises TEXT NOT NULL DEFAULT ''"); } catch(_) {}
-  try { db.run("ALTER TABLE npc_sheets ADD COLUMN in_party INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN location TEXT NOT NULL DEFAULT ''"); } catch(_) {}
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN premises TEXT NOT NULL DEFAULT ''"); } catch(_) {}
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN in_party INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
   // Whether this sheet shows its Monster Sheet tab. NULL = never decided, which the loader
   // resolves by inspecting monster_data (see monsterDataIsFilled) so sheets that already have
   // a real stat block keep showing it. -1 is the "not decided yet" sentinel; 0/1 are explicit.
-  try { db.run("ALTER TABLE npc_sheets ADD COLUMN has_monster_section INTEGER NOT NULL DEFAULT -1"); } catch(_) {}
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN has_monster_section INTEGER NOT NULL DEFAULT -1"); } catch(_) {}
+  // Mirror of the above for the CHARACTER sheet tab. A monster does not get one until
+  // someone presses "Make it an NPC" — a spawned wolf should not arrive with a blank
+  // character sheet. -1 = never decided, which the client resolves by looking for real
+  // content in char_data, so existing sheets keep whatever tab they were using.
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN has_char_section INTEGER NOT NULL DEFAULT -1"); } catch(_) {}
+  // Protects a sheet from the throwaway-monster cleaner. Player characters, NPCs and
+  // any monster the DM built by hand are undeletable; a copy spawned from a token
+  // ("Bandit 4", "Wolf 17") is not, and disappears once its last token is removed.
+  // Existing rows default to 1 so nothing already in the campaign can be swept — new
+  // spawns explicitly write 0. The sheet has a toggle to promote a one-off.
+  try { dbWrite("ALTER TABLE npc_sheets ADD COLUMN undeletable INTEGER NOT NULL DEFAULT 1"); } catch(_) {}
 
   // Reusable monster stat blocks. Spawning a monster copies a template's `data` into a
   // sheet's monster_data — templates are never live-linked, so editing a template does not
@@ -96,7 +112,7 @@ async function openDb() {
   //   source: 'srd' for the seeded open-license blocks, 'custom' for ones saved from a sheet.
   // Dice-roll history. Kept in the DB (not just the in-memory ring buffer) so the log
   // survives a server restart; pruned to ROLL_RETENTION_DAYS on startup and on each write.
-  db.run(`CREATE TABLE IF NOT EXISTS roll_log (
+  dbWrite(`CREATE TABLE IF NOT EXISTS roll_log (
     id      TEXT PRIMARY KEY,
     ts      INTEGER NOT NULL DEFAULT 0,
     who     TEXT NOT NULL DEFAULT '',
@@ -107,8 +123,14 @@ async function openDb() {
     extra   TEXT,
     hidden  INTEGER NOT NULL DEFAULT 0
   )`);
-  db.run('CREATE INDEX IF NOT EXISTS idx_roll_log_ts ON roll_log (ts)');
-  db.run(`CREATE TABLE IF NOT EXISTS monster_templates (
+  dbWrite('CREATE INDEX IF NOT EXISTS idx_roll_log_ts ON roll_log (ts)');
+  // Map pings ride in the roll log as "<town>|<mapIndex>|<q>|<r>" so the panel can
+  // offer a button that pans straight to the pinged hex.
+  try { dbWrite("ALTER TABLE roll_log ADD COLUMN ping TEXT"); } catch(_) {}
+  // Structured extras for server-made entries (Wild Magic chains, Bardic Inspiration),
+  // as JSON. The panel reads it to draw follow-up buttons; plain rolls leave it null.
+  try { dbWrite("ALTER TABLE roll_log ADD COLUMN meta TEXT"); } catch(_) {}
+  dbWrite(`CREATE TABLE IF NOT EXISTS monster_templates (
     template_id TEXT PRIMARY KEY,
     name        TEXT NOT NULL DEFAULT '',
     source      TEXT NOT NULL DEFAULT 'custom',
@@ -118,14 +140,14 @@ async function openDb() {
     data        TEXT NOT NULL DEFAULT '{}',
     created     INTEGER NOT NULL DEFAULT 0
   )`);
-  try { db.run("ALTER TABLE town_content ADD COLUMN extra_maps TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
-  try { db.run("ALTER TABLE town_state ADD COLUMN lore_notes TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
+  try { dbWrite("ALTER TABLE town_content ADD COLUMN extra_maps TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
+  try { dbWrite("ALTER TABLE town_state ADD COLUMN lore_notes TEXT NOT NULL DEFAULT '[]'"); } catch(_) {}
   // Which map the DM last had open (0 = the town's own map, 1+ = an extra map).
   // Stored per town so anyone opening the link lands on the map in play, rather
   // than always on the town map and having to switch.
-  try { db.run("ALTER TABLE town_state ADD COLUMN active_map INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
+  try { dbWrite("ALTER TABLE town_state ADD COLUMN active_map INTEGER NOT NULL DEFAULT 0"); } catch(_) {}
 
-  db.run(`CREATE TABLE IF NOT EXISTS backgrounds (
+  dbWrite(`CREATE TABLE IF NOT EXISTS backgrounds (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     name           TEXT    NOT NULL UNIQUE,
     skills         TEXT    NOT NULL DEFAULT '[]',
@@ -138,7 +160,7 @@ async function openDb() {
   )`);
   seedBackgrounds();
 
-  db.run(`CREATE TABLE IF NOT EXISTS equipment (
+  dbWrite(`CREATE TABLE IF NOT EXISTS equipment (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     category   TEXT    NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -150,7 +172,7 @@ async function openDb() {
   // changes a race applies to a character sheet — ability increases, size, speed,
   // darkvision, granted skills, languages, and racial traits). Searched from the NPC
   // tool's Race field, mirroring the backgrounds/equipment reference tables.
-  db.run(`CREATE TABLE IF NOT EXISTS races (
+  dbWrite(`CREATE TABLE IF NOT EXISTS races (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name   TEXT NOT NULL UNIQUE,
     source TEXT NOT NULL DEFAULT '',
@@ -161,7 +183,7 @@ async function openDb() {
   // Feats: same reference-catalog shape as races. The JSON blob describes the feat's
   // mechanical changes and, for half-feats / Skilled / Linguist etc., the choices the
   // player makes (ability, skill, language) — applied via the same Choices machinery.
-  db.run(`CREATE TABLE IF NOT EXISTS feats (
+  dbWrite(`CREATE TABLE IF NOT EXISTS feats (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name   TEXT NOT NULL UNIQUE,
     source TEXT NOT NULL DEFAULT '',
@@ -173,7 +195,7 @@ async function openDb() {
   // `desc` is intentionally empty in the built-in seed — spell rules text is not
   // hand-authored (too easy to get dice/saves/ranges subtly wrong). Import verbatim
   // text later via POST /api/spells/import; everything else is searchable meanwhile.
-  db.run(`CREATE TABLE IF NOT EXISTS spells (
+  dbWrite(`CREATE TABLE IF NOT EXISTS spells (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name   TEXT    NOT NULL UNIQUE,
     level  INTEGER NOT NULL DEFAULT 0,
@@ -186,7 +208,7 @@ async function openDb() {
   // Classes: basic reference shape (name, hit die, saves, proficiencies, spellcasting)
   // in the JSON blob — not full per-level tables. Seeded with the 12 PHB classes so the
   // Creation tool has something to edit; custom classes save here too.
-  db.run(`CREATE TABLE IF NOT EXISTS classes (
+  dbWrite(`CREATE TABLE IF NOT EXISTS classes (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name   TEXT NOT NULL UNIQUE,
     source TEXT NOT NULL DEFAULT '',
@@ -194,10 +216,25 @@ async function openDb() {
   )`);
   seedClasses();
 
+  // Subclasses: one row per subclass — the rules text of every feature, its level, a
+  // one-line summary, always-prepared spells, and which sheet counter a feature uses.
+  // Deliberately NOT seeded from this file: the text comes from the DM's own books and
+  // is imported into this (private) database with POST /api/subclasses/import, from
+  // the rules-pdf-scanner folder that lives outside the web project. The public repo
+  // therefore never carries it. A sheet with no row for its subclass just shows the name.
+  dbWrite(`CREATE TABLE IF NOT EXISTS subclasses (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    cls    TEXT NOT NULL,
+    name   TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    data   TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (cls, name)
+  )`);
+
   // Players  per-player identity for the (upcoming) player view. Each has a
   // secret link token, an optional Discord delivery target, and an assigned
   // character (npc_id) they control alongside the DM.
-  db.run(`CREATE TABLE IF NOT EXISTS players (
+  dbWrite(`CREATE TABLE IF NOT EXISTS players (
     pid            TEXT PRIMARY KEY,
     name           TEXT    NOT NULL DEFAULT '',
     token          TEXT    NOT NULL DEFAULT '',
@@ -207,19 +244,47 @@ async function openDb() {
     last_seen      INTEGER NOT NULL DEFAULT 0,
     created        INTEGER NOT NULL DEFAULT 0
   )`);
-  try { db.run("ALTER TABLE players ADD COLUMN discord_channel TEXT NOT NULL DEFAULT ''"); } catch(_) {}
+  try { dbWrite("ALTER TABLE players ADD COLUMN discord_channel TEXT NOT NULL DEFAULT ''"); } catch(_) {}
 
   // Small key→value store for singleton runtime state that should survive a restart
   // (currently the live combat/initiative tracker). One row per key, JSON value.
-  db.run(`CREATE TABLE IF NOT EXISTS kv_state (
+  dbWrite(`CREATE TABLE IF NOT EXISTS kv_state (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
   )`);
 
   // After kv_state exists — the seeder uses it for its run-once marker.
   seedMonsterTemplates();
+  fixSeededRaces();
 
   flush();
+}
+
+// Built-in race rows that were seeded before the built-in itself was corrected: the
+// seeder never overwrites a row, so the correction is applied here, once per race (the
+// names done are kept in kv_state — a DM who later takes the skill off keeps it off).
+const RACE_SEED_FIXES = [
+  { name: 'Shifter (Beasthide)',   skill: 'Athletics',  trait: { name: 'Natural Athlete', desc: 'Proficiency in the Athletics skill.' } },
+  { name: 'Shifter (Swiftstride)', skill: 'Acrobatics', trait: { name: 'Graceful',        desc: 'Proficiency in the Acrobatics skill.' } },
+];
+function fixSeededRaces() {
+  const done = kvGet('race_seed_fixes', []);
+  const todo = RACE_SEED_FIXES.filter(f => !done.includes(f.name));
+  if (!todo.length) return;
+  todo.forEach(fix => {
+    const row = dbGetOne('SELECT data FROM races WHERE name = ?', [fix.name]);
+    let data = null;
+    try { data = row ? JSON.parse(row.data) : null; } catch (_) {}
+    if (data) {
+      const skills = Array.isArray(data.skills) ? data.skills : [];
+      const traits = Array.isArray(data.traits) ? data.traits : [];
+      if (!skills.includes(fix.skill)) data.skills = skills.concat(fix.skill);
+      if (!traits.some(t => t && t.name === fix.trait.name)) data.traits = traits.concat(fix.trait);
+      dbWrite('UPDATE races SET data = ? WHERE name = ?', [JSON.stringify(data), fix.name]);
+    }
+    done.push(fix.name);
+  });
+  kvSet('race_seed_fixes', done);
 }
 
 // ── generic kv_state helpers ──
@@ -228,7 +293,7 @@ function kvGet(key, fallback) {
   catch (_) { return fallback; }
 }
 function kvSet(key, obj) {
-  db.run('INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)', [key, JSON.stringify(obj)]);
+  dbWrite('INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)', [key, JSON.stringify(obj)]);
   flush();
 }
 
@@ -267,13 +332,13 @@ function seedMonsterTemplates() {
     const key = String(m.name).trim().toLowerCase();
     const dupe = bookByName.get(key);
     if (dupe) {
-      db.run('DELETE FROM monster_templates WHERE template_id = ?', [dupe]);
+      dbWrite('DELETE FROM monster_templates WHERE template_id = ?', [dupe]);
       replaced++;
     }
     if (dbGetOne('SELECT template_id FROM monster_templates WHERE template_id = ?', [id])) return;
     // `data` is exactly what gets copied into a sheet's monster_data, so it keeps the
     // sheet's own field names (including name/size/type/cr, which the sheet also stores).
-    db.run(
+    dbWrite(
       'INSERT INTO monster_templates (template_id, name, source, cr, type, size, data, created) VALUES (?,?,?,?,?,?,?,?)',
       [id, m.name, 'srd', String(m.cr ?? ''), m.type || '', m.size || '', JSON.stringify(m), Date.now()]
     );
@@ -362,12 +427,11 @@ function seedBackgrounds() {
     { name: 'Vizier',                      skills: ['History','Religion'],            skill_choice: null,                                                           tools: [],                                           tool_choice: "One type of artisan's tools and one musical instrument", language_count: 0, feature: 'Voice of Authority',       feature_desc: 'As a representative of your deity, your authority commands respect. Initiates are expected to obey your commands and defer to your judgment. However, abusing this power may result in divine punishment from your god.' },
     { name: 'Dissenter',                   skills: [],                                skill_choice: 'Use Initiate skills (Athletics, Intimidation) or Vizier skills (History, Religion) depending on which background you were before becoming a dissenter', tools: [], tool_choice: 'Use Initiate tools or Vizier tools depending on your base background', language_count: 0, feature: 'Shelter of Dissenters',    feature_desc: 'You can find a place to hide, rest, or recuperate among other dissenters. They will help shield you from those who hunt you, possibly even risking their lives for you. You lose the feature of your base background (Initiate or Vizier) and replace it with this one.' },
   ];
-  const stmt = db.prepare(
+  const insertBackground =
     `INSERT OR IGNORE INTO backgrounds (name,skills,skill_choice,tools,tool_choice,language_count,feature,feature_desc)
-     VALUES (?,?,?,?,?,?,?,?)`
-  );
+     VALUES (?,?,?,?,?,?,?,?)`;
   backgrounds.forEach(b => {
-    stmt.run([
+    dbWrite(insertBackground, [
       b.name,
       JSON.stringify(b.skills),
       b.skill_choice,
@@ -378,7 +442,6 @@ function seedBackgrounds() {
       b.feature_desc,
     ]);
   });
-  stmt.free();
 
   // Prune orphaned loc_pos keys (visibility entries for location IDs that no longer exist).
   // These arise when a custom location is re-added to the DB under a different ID than its
@@ -398,7 +461,7 @@ function seedBackgrounds() {
       Object.keys(locPos).forEach(k => {
         if (!specialKeys.has(k) && !validIds.has(k)) { delete locPos[k]; changed = true; }
       });
-      if (changed) db.run('UPDATE town_state SET loc_pos = ? WHERE town = ?', [JSON.stringify(locPos), r.town]);
+      if (changed) dbWrite('UPDATE town_state SET loc_pos = ? WHERE town = ?', [JSON.stringify(locPos), r.town]);
     });
   } catch(e) { console.error('locPos migration error:', e); }
 
@@ -600,14 +663,14 @@ const DEFAULT_EQUIPMENT = {
   ]
 };
 
+// One equipment row; the list keeps its order through sort_order.
+const EQUIPMENT_INSERT = 'INSERT INTO equipment (category, sort_order, data) VALUES (?,?,?)';
 function seedEquipment() {
   const existing = dbGetOne('SELECT COUNT(*) AS n FROM equipment', []);
   if (existing && existing.n > 0) return;
-  const stmt = db.prepare('INSERT INTO equipment (category, sort_order, data) VALUES (?,?,?)');
   ['weapons','armor','utility'].forEach(cat => {
-    (DEFAULT_EQUIPMENT[cat] || []).forEach((item, i) => stmt.run([cat, i, JSON.stringify(item)]));
+    (DEFAULT_EQUIPMENT[cat] || []).forEach((item, i) => dbWrite(EQUIPMENT_INSERT, [cat, i, JSON.stringify(item)]));
   });
-  stmt.free();
 }
 
 // D&D 5e races (2014 ruleset). Each entry is self-contained (subraces are separate
@@ -809,13 +872,15 @@ const RACES = [
     { name:'Mind Link', desc:'Speak telepathically to any creature you can see within a number of feet equal to 10 × level.' },
     { name:'Severed from Dreams', desc:'Immune to magic that lets others read your dreams; unaffected by dream-based effects.' },
   ]},
-  { name:'Shifter (Beasthide)', source:'ERLW', ability:{con:2,str:1}, size:'Medium', speed:30, darkvision:60, skills:[], languages:['Common'], languageChoice:0, traits:[
+  { name:'Shifter (Beasthide)', source:'ERLW', ability:{con:2,str:1}, size:'Medium', speed:30, darkvision:60, skills:['Athletics'], languages:['Common'], languageChoice:0, traits:[
     { name:'Shifting', desc:'Bonus action to shift for 1 minute, gaining temp HP = level + Con mod (twice per short rest).' },
     { name:'Beasthide Shift', desc:'While shifted, gain +1 AC and extra temporary hit points.' },
+    { name:'Natural Athlete', desc:'Proficiency in the Athletics skill.' },
   ]},
-  { name:'Shifter (Swiftstride)', source:'ERLW', ability:{dex:2,cha:1}, size:'Medium', speed:30, darkvision:60, skills:[], languages:['Common'], languageChoice:0, traits:[
+  { name:'Shifter (Swiftstride)', source:'ERLW', ability:{dex:2,cha:1}, size:'Medium', speed:30, darkvision:60, skills:['Acrobatics'], languages:['Common'], languageChoice:0, traits:[
     { name:'Shifting', desc:'Bonus action to shift for 1 minute, gaining temp HP = level + Con mod (twice per short rest).' },
     { name:'Swiftstride Shift', desc:'While shifted, +10 ft speed and you can move 10 ft without provoking opportunity attacks.' },
+    { name:'Graceful', desc:'Proficiency in the Acrobatics skill.' },
   ]},
   //  Mythic Odysseys of Theros
   { name:'Leonin', source:'MOoT', ability:{con:2,str:1}, choiceSkill:{ pick:1, from:['Athletics','Intimidation','Perception','Survival'] }, size:'Medium', speed:35, darkvision:60, skills:[], languages:['Common','Leonin'], languageChoice:0, traits:[
@@ -909,13 +974,12 @@ function seedCatalog(table, cols, arr, force) {
   const existing = dbGetOne(`SELECT COUNT(*) AS n FROM ${table}`, []);
   if (!force && existing && existing.n > 0) return;
   const allCols = [...cols, 'data'];
-  const stmt = db.prepare(`INSERT OR IGNORE INTO ${table} (${allCols.join(',')}) VALUES (${allCols.map(() => '?').join(',')})`);
+  const insert = `INSERT OR IGNORE INTO ${table} (${allCols.join(',')}) VALUES (${allCols.map(() => '?').join(',')})`;
   arr.forEach(entry => {
     const data = { ...entry };
     const vals = cols.map(c => { const v = entry[c]; delete data[c]; return c === 'source' ? (v || '') : v; });
-    stmt.run([...vals, JSON.stringify(data)]);
+    dbWrite(insert, [...vals, JSON.stringify(data)]);
   });
-  stmt.free();
 }
 
 function seedRaces(force)   { seedCatalog('races',   ['name', 'source'], RACES, force); }
@@ -1523,8 +1587,11 @@ function fileChangedExternally() {
 // file that changed underneath us. Cleared on every successful write.
 let _journal = [];
 
-// Every write goes through here instead of db.run() directly, so it can be
-// replayed if an external edit forces a reload. Reads still use db.exec/db.run.
+// EVERY write goes through here - the schema at boot, the seeders and each route - so it can be
+// replayed when an outside edit forces a reload. A write that skips it is lost in that
+// reload while the server has already answered "saved" (it happened: 32 call sites used to
+// call the database directly). test/db-journal.test.js fails if one appears again.
+// A statement that throws is not journaled. Reads use dbGetOne / dbGetAll / db.exec.
 function dbWrite(sql, params) {
   db.run(sql, params);
   _journal.push([sql, params]);
@@ -1578,7 +1645,7 @@ function flushSync() {
   writeNow();
 }
 //  Persistent log file: every boot, crash, and shutdown lands in server.log 
-const SERVER_LOG = path.join(__dirname, 'server.log');
+const SERVER_LOG = process.env.CAMPAIGN_LOG_FILE || path.join(__dirname, 'server.log');   // test hook: keep test boots out of the real log
 function logLine(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
   try { fs.appendFileSync(SERVER_LOG, line + '\n'); } catch (_) {}
@@ -1654,7 +1721,7 @@ function loadTown(town) {
 }
 
 function saveTown(town, s) {
-  db.run(
+  dbWrite(
     `INSERT OR REPLACE INTO town_state (town, player_vis, npc_edits, npc_schema, house_pos, loc_pos, lore_notes, active_map)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
@@ -1689,7 +1756,7 @@ function loadTownContent(town) {
 }
 
 function saveTownContent(town, c) {
-  db.run(
+  dbWrite(
     `INSERT OR REPLACE INTO town_content
      (town, name, map_image, total_homes, total_residents, households, town_locations, house_map_default, extra_maps)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1720,7 +1787,7 @@ function loadRegionContent(region) {
 }
 
 function saveRegionContent(region, c) {
-  db.run(
+  dbWrite(
     `INSERT OR REPLACE INTO region_content (region, name, map_image, locations, location_map_default)
      VALUES (?, ?, ?, ?, ?)`,
     [
@@ -1801,6 +1868,9 @@ function monsterDataIsFilled(md) {
   });
 }
 
+// charData keys only the server writes (see the sheet save route).
+const SERVER_OWNED_CHAR_KEYS = ['bardicInsp', 'wmSurgeAt'];
+
 function loadNpcSheet(npcId) {
   const row = dbGetOne('SELECT * FROM npc_sheets WHERE npc_id = ?', [npcId]);
   if (!row) return null;
@@ -1820,9 +1890,15 @@ function loadNpcSheet(npcId) {
     location:    row.location  || '',
     premises:    row.premises  || '',
     inParty:     !!row.in_party,
+    // Missing column on a very old row reads as undefined — treat that as protected.
+    undeletable: row.undeletable === undefined || row.undeletable === null ? true : !!row.undeletable,
     charData:    safeJson(row.char_data,    {}),
     monsterData,
     hasMonsterSection,
+    // undefined when never decided — the client then decides from the sheet's type
+    // and whether char_data holds anything a person actually typed.
+    hasCharSection: (row.has_char_section === 1 || row.has_char_section === 0)
+      ? row.has_char_section === 1 : undefined,
     notes,
     playerNotes: safeJson(row.player_notes, []),
     notesSig:    notesSig(notes),
@@ -1842,9 +1918,32 @@ function saveNpcSheet(npcId, data) {
     flag = (prev && (prev.has_monster_section === 0 || prev.has_monster_section === 1))
       ? prev.has_monster_section : -1;
   }
-  db.run(
-    `INSERT OR REPLACE INTO npc_sheets (npc_id, name, type, image, location, premises, in_party, char_data, monster_data, notes, player_notes, has_monster_section)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  // Same carry-forward rule as has_monster_section: INSERT OR REPLACE rewrites every
+  // column, so a caller that says nothing about `undeletable` must keep the stored
+  // value rather than silently reverting the sheet to protected (or unprotected).
+  let undel;
+  if (data.undeletable === true)       undel = 1;
+  else if (data.undeletable === false) undel = 0;
+  else {
+    const prevU = dbGetOne('SELECT undeletable FROM npc_sheets WHERE npc_id = ?', [npcId]);
+    undel = (prevU && (prevU.undeletable === 0 || prevU.undeletable === 1)) ? prevU.undeletable : 1;
+  }
+  // A party member, or a sheet a player controls, is never a throwaway — whatever the
+  // caller sent. A sweep must not be able to take a player's character.
+  if (data.inParty || assignedNpcIds().has(slug(npcId))) undel = 1;
+  // Same carry-forward rule again: INSERT OR REPLACE rewrites every column, so a
+  // caller that says nothing about hasCharSection must keep the stored value.
+  let charFlag;
+  if (data.hasCharSection === true)       charFlag = 1;
+  else if (data.hasCharSection === false) charFlag = 0;
+  else {
+    const prevC = dbGetOne('SELECT has_char_section FROM npc_sheets WHERE npc_id = ?', [npcId]);
+    charFlag = (prevC && (prevC.has_char_section === 0 || prevC.has_char_section === 1))
+      ? prevC.has_char_section : -1;
+  }
+  dbWrite(
+    `INSERT OR REPLACE INTO npc_sheets (npc_id, name, type, image, location, premises, in_party, char_data, monster_data, notes, player_notes, has_monster_section, undeletable, has_char_section)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       npcId,
       data.name        || '',
@@ -1858,6 +1957,8 @@ function saveNpcSheet(npcId, data) {
       JSON.stringify(data.notes       || []),
       JSON.stringify(data.playerNotes || []),
       flag,
+      undel,
+      charFlag,
     ]
   );
   flush();
@@ -1871,15 +1972,32 @@ function listNpcSheets() {
   // every token at once (night vision is computed per token, per cell), and one
   // list request beats a fetch per sheet. Characters keep theirs in char_data,
   // monsters in monster_data.
-  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party, monster_data, char_data FROM npc_sheets ORDER BY name')
+  return dbGetAll('SELECT npc_id, name, type, image, location, premises, in_party, monster_data, char_data, undeletable FROM npc_sheets ORDER BY name')
     .map(r => {
       const md = safeJson(r.monster_data, {}) || {};
       const cd = safeJson(r.char_data, {}) || {};
       return {
         npcId: r.npc_id, name: r.name, type: r.type, image: r.image,
         location: r.location || '', premises: r.premises || '', inParty: !!r.in_party,
+        // The NPC tool lists throwaways (one-encounter NPCs and monsters) apart from the
+        // sheets that return. Only an explicit 0 is a throwaway; NULL means kept.
+        throwaway: r.undeletable === 0,
         size: md.size || '',
-        senses: String(md.senses || cd.senses || '').slice(0, 200)
+        senses: String(md.senses || cd.senses || '').slice(0, 200),
+        // Lifted out for the same reason as size/senses: the initiative panel wants an
+        // AC for every combatant at once (players are auto-added without their sheet
+        // open), and one list request beats a fetch per sheet.
+        ac: String(md.ac || cd.ac || '').slice(0, 40),
+        // HP rides along for exactly the same reason. Players are auto-added to the
+        // initiative order without any sheet open, so without this their rows showed
+        // a BLANK current HP until something else happened to sync each sheet — the
+        // numbers were missing at the one moment they matter, the start of a fight.
+        // Monsters print HP as a string ("11 (2d8 + 2)"); characters keep hpCurrent
+        // and hpMax on the character sheet. Both are passed through as stored and
+        // parsed by the caller, which already knows how.
+        hp:    String(md.hpCurrent != null && md.hpCurrent !== '' ? md.hpCurrent
+                     : (cd.hpCurrent != null ? cd.hpCurrent : '')).slice(0, 40),
+        hpMax: String(md.hp || cd.hpMax || '').slice(0, 40)
       };
     });
 }
@@ -2016,7 +2134,11 @@ function parseCookies(req) {
   const out = {};
   (req.headers.cookie || '').split(';').forEach(p => {
     const i = p.indexOf('=');
-    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+    if (i <= 0) return;
+    const value = p.slice(i + 1).trim();
+    // Cookies on localhost are shared by every local app, whatever its port. One of
+    // theirs with a stray "%" must not throw here: that would answer 500 to every request.
+    try { out[p.slice(0, i).trim()] = decodeURIComponent(value); } catch (_) { out[p.slice(0, i).trim()] = value; }
   });
   return out;
 }
@@ -2047,7 +2169,7 @@ function getPlayer(pid)         { return pid ? dbGetOne('SELECT * FROM players W
 function getPlayerByToken(tok)  { return tok ? dbGetOne('SELECT * FROM players WHERE token = ?', [tok]) : null; }
 function touchPlayer(pid) {
   const p = getPlayer(pid);
-  if (p && Date.now() - (p.last_seen || 0) > 60000) { db.run('UPDATE players SET last_seen = ? WHERE pid = ?', [Date.now(), pid]); flush(); }
+  if (p && Date.now() - (p.last_seen || 0) > 60000) { dbWrite('UPDATE players SET last_seen = ? WHERE pid = ?', [Date.now(), pid]); flush(); }
 }
 // The player driving the current request (from ?key= this request, or the cookie).
 function currentPlayer(req) {
@@ -2056,12 +2178,34 @@ function currentPlayer(req) {
   const pid = verifyPid(parseCookies(req).pid);
   return pid ? getPlayer(pid) : null;
 }
-// A character sheet may be edited by the DM, or by the single player it is assigned to
-// (players[].character_id). The DM always retains full control of every sheet.
+// ── a player's characters ────────────────────────────────────────────────────
+// A player may control SEVERAL sheets (a character and their familiar, a second
+// PC, an NPC they are running). They are held in the existing players.character_id
+// column as a comma-separated list of npcIds, so no migration is needed and a row
+// written when only one was allowed is already a valid one-entry list.
+//
+// Every linked sheet is equal: each one is fully editable by that player, each can
+// be moved as a token, and each one's HP is theirs to change. Order matters only in
+// that the FIRST is what their invite link opens.
+function charIdList(raw) {
+  return String(raw || '')
+    .split(',')
+    .map(x => slug(x))
+    .filter(Boolean)
+    // A sheet listed twice would let one player hold two slots for it.
+    .filter((x, i, a) => a.indexOf(x) === i);
+}
+function playerCharIds(p) { return p ? charIdList(p.character_id) : []; }
+// Serialise back to the column. Kept in one place so the storage format is only
+// decided here.
+function charIdsToColumn(ids) { return charIdList(ids.join(',')).join(','); }
+
+// A character sheet may be edited by the DM, or by any player it is assigned to.
+// The DM always retains full control of every sheet.
 function canEditCharacter(req, npcId) {
   if (isDM(req)) return true;
   const p = currentPlayer(req);
-  return !!(p && p.character_id && slug(p.character_id) === slug(npcId));
+  return playerCharIds(p).includes(slug(npcId));
 }
 // Middleware: allow the DM, or the player this :id character is assigned to.
 function dmOrOwner(req, res, next) {
@@ -2109,33 +2253,80 @@ function initSse(res) {
 // dropped connection silently loses every event in the gap and the client only
 // recovers on its next poll.
 let _evtSeq = 0;
-const _evtLog = [];          // ring buffer of { id, msg }
 const EVT_LOG_MAX = 300;     // ~a few minutes of traffic; bounded so it can't grow
 
-// Frame one event and remember it for replay.
-function sseFrame(data) {
+// The replay buffer is kept PER SCOPE, not as one global ring.
+//
+// It used to be a single shared log, which had two consequences. A reconnecting
+// player was replayed every event newer than their last id REGARDLESS of which
+// town it belonged to, so they received other towns' traffic. And because every
+// broadcast shared one 300-entry window, a busy dice log (which reaches everyone
+// via broadcastEverywhere) could push a town's own events out of the buffer
+// before a reconnecting client asked for them -- the events most worth replaying
+// were the first to be evicted.
+//
+// Keys are a town slug, or '*' for the genuinely global streams (dice rolls,
+// live reload, token pool) that every client must receive.
+const GLOBAL_SCOPE = '*';
+const _evtLogs = new Map();  // scope -> [{ id, msg }]
+
+function _logFor(scope) {
+  if (!_evtLogs.has(scope)) _evtLogs.set(scope, []);
+  return _evtLogs.get(scope);
+}
+
+// Frame one event and remember it for replay within `scope`.
+// The id stays globally monotonic, so a client's Last-Event-ID is a single
+// comparable number whichever scopes it has been reading from.
+function sseFrame(data, scope) {
   const id  = ++_evtSeq;
-  const msg = `id: ${id}\ndata: ${JSON.stringify(data)}\n\n`;
-  _evtLog.push({ id, msg });
-  if (_evtLog.length > EVT_LOG_MAX) _evtLog.shift();
+  const msg = `id: ${id}
+data: ${JSON.stringify(data)}
+
+`;
+  const log = _logFor(scope || GLOBAL_SCOPE);
+  // Remember which character an event is about, so a replay can apply the same
+  // per-owner filter as the live fan-out (see replayMissed).
+  log.push({ id, msg, npcId: (data && data.npcId) ? slug(data.npcId) : null });
+  if (log.length > EVT_LOG_MAX) log.shift();
   return msg;
 }
 
-// Replay everything newer than the id the client last received.
-function replayMissed(req, res) {
+// Replay everything newer than the id the client last received -- from this
+// client's own town plus the global stream, and nothing else.
+//
+// Character-specific events (a sheetUpdate carries the WHOLE sheet, DM notes and all)
+// are filtered exactly like broadcastNpc filters them live: a player is only ever
+// replayed events about sheets they control. Without this, a player whose stream
+// blipped was handed every other sheet updated during the gap.
+function replayMissed(req, res, scope) {
   const since = parseInt(req.headers['last-event-id'], 10);
   if (!Number.isFinite(since)) return;
-  _evtLog.forEach(e => { if (e.id > since) { try { res.write(e.msg); } catch (_) {} } });
+  const dm   = isDM(req);
+  const mine = dm ? null : playerCharIds(currentPlayer(req));
+  const logs = [_logFor(GLOBAL_SCOPE)];
+  if (scope && scope !== GLOBAL_SCOPE) logs.push(_logFor(scope));
+  // Merged in id order, so the client sees them as they happened.
+  const missed = [];
+  logs.forEach(l => l.forEach(e => { if (e.id > since) missed.push(e); }));
+  missed.sort((a, b) => a.id - b.id);
+  missed.forEach(e => {
+    if (e.npcId && !dm && !(mine && mine.includes(e.npcId))) return;
+    try { res.write(e.msg); } catch (_) {}
+  });
 }
 
 // Subscribe an SSE response to a client Set: send stream headers, register it, keep
 // the connection alive with a heartbeat, and clean up on disconnect. Consolidates the
 // identical boilerplate that every SSE route used to repeat.
-function subscribeSse(req, res, set) {
+// `scope` is the town this stream belongs to, so a reconnect is replayed that
+// town's missed events plus the global ones — and nothing from other towns.
+function subscribeSse(req, res, set, scope) {
   initSse(res);
   res._isDM = isDM(req);   // tag DM connections so player-only broadcasts (Sync players) can skip them
+  res._pid  = res._isDM ? '' : ((currentPlayer(req) || {}).pid || '');   // lets broadcastToPlayer reach one player
   set.add(res);
-  replayMissed(req, res);  // catch the client up before any new traffic arrives
+  replayMissed(req, res, scope);  // catch the client up before any new traffic arrives
   // Heartbeat as a real `data:` event, not a `: ping` comment. Comments do NOT
   // fire the client's onmessage, so a comment-only heartbeat is invisible to the
   // watchdog that detects a silently-dead stream.
@@ -2145,30 +2336,38 @@ function subscribeSse(req, res, set) {
   req.on('close', () => { clearInterval(hb); set.delete(res); });
 }
 
+// One town's own stream. Logged under that town, so only its clients replay it.
 function broadcast(town, data) {
-  const msg = sseFrame(data);
+  const msg = sseFrame(data, town);
   sseClients.get(town)?.forEach(res => { try { res.write(msg); } catch(e) {} });
 }
 
-function broadcastNpc(data) {
-  const msg   = sseFrame(data);
+// `pre` lets a caller supply an already-framed message, so an event fanned out to
+// both the map streams and the NPC tool is framed ONCE and carries a single id.
+// Framing it twice gave one logical event two ids and two entries in the replay
+// log, which both wasted the buffer and could replay it to a client twice.
+function broadcastNpc(data, pre) {
+  const msg   = pre || sseFrame(data, GLOBAL_SCOPE);
   const npcId = data.npcId ? slug(data.npcId) : null;
   npcSseClients.forEach(c => {
     // Character-specific events (with an npcId) reach the DM and ONLY the player who
     // owns that character; global events (dice rolls, live-reload) reach everyone.
     if (c.pid && npcId) {
       const p = getPlayer(c.pid);
-      if (!p || slug(p.character_id || '') !== npcId) return;
+      if (!playerCharIds(p).includes(npcId)) return;
     }
     try { c.res.write(msg); } catch (e) {}
   });
 }
 
-function broadcastAll(data) {
-  const msg = sseFrame(data);
+// Every map/atlas stream, in every town. Global scope: these events are not
+// town-specific, so every client must be able to replay them.
+function broadcastAll(data, pre) {
+  const msg = pre || sseFrame(data, GLOBAL_SCOPE);
   sseClients.forEach(clients => {
     clients.forEach(res => { try { res.write(msg); } catch(e) {} });
   });
+  return msg;
 }
 
 // Fan an event out to EVERY open stream (all town/atlas maps AND the NPC tool).
@@ -2176,8 +2375,10 @@ function broadcastAll(data) {
 // of opening their own connections -- browsers cap ~6 connections per origin and each
 // persistent SSE permanently consumes one, which was starving tabs ("unreachable").
 function broadcastEverywhere(data) {
-  broadcastAll(data);
-  broadcastNpc(data);
+  // Framed once, written to both fan-outs — see broadcastNpc's note on `pre`.
+  const msg = sseFrame(data, GLOBAL_SCOPE);
+  broadcastAll(data, msg);
+  broadcastNpc(data, msg);
 }
 
 // Fan out to PLAYER streams only, skipping the DM's own tabs. Atlas connections are
@@ -2201,6 +2402,15 @@ function broadcastDMs(data) {
   const msg = `data: ${JSON.stringify(data)}\n\n`;
   sseClients.forEach(clients => clients.forEach(res => { if (res._isDM) { try { res.write(msg); } catch (e) {} } }));
   npcSseClients.forEach(c => { if (!c.pid) { try { c.res.write(msg); } catch (e) {} } });
+}
+
+// Fan out to ONE player's streams (map/atlas and NPC tool). Same no-replay rule as the
+// other audience-filtered fan-outs. Used for a player's own Wild Magic request status.
+function broadcastToPlayer(pid, data) {
+  if (!pid) return;
+  const msg = `data: ${JSON.stringify(data)}\n\n`;
+  sseClients.forEach(clients => clients.forEach(res => { if (res._pid === pid) { try { res.write(msg); } catch (e) {} } }));
+  npcSseClients.forEach(c => { if (c.pid === pid) { try { c.res.write(msg); } catch (e) {} } });
 }
 
 // Push updated player-notes and DM portrait index to all connected map-tool clients.
@@ -2231,15 +2441,31 @@ function scheduleReload() {
   }, 300);
 }
 const WATCH_DIRS = [__dirname, path.join(__dirname, 'map_tool'), path.join(__dirname, 'npcs')];
+const WATCHED_CODE = /\.(html|js|css)$/i;
+// "modified-time:size" of each watched code file when it was last seen. Windows also
+// reports a change of a file's last-ACCESS time to fs.watch, so merely READING a code
+// file -- this server serving it to a browser, antivirus, a backup, an editor's search --
+// used to reload every open tab (measured 2026-12-22: one GET of /dice-roll.js sent
+// dr-reload to all clients). A reload now needs the file itself to have changed.
+const codeFileSeen = new Map();
+function codeFileSig(file) {
+  try { const st = fs.statSync(file); return st.mtimeMs + ':' + st.size; }
+  catch (_) { return 'gone'; }                                 // deleted or renamed away
+}
 for (const dir of WATCH_DIRS) {
   try {
     if (!fs.existsSync(dir)) continue;
+    fs.readdirSync(dir).filter(f => WATCHED_CODE.test(f))
+      .forEach(f => codeFileSeen.set(path.join(dir, f), codeFileSig(path.join(dir, f))));
     const w = fs.watch(dir, { recursive: false }, (event, filename) => {
       try {
         if (!filename) return;
         const base = path.basename(String(filename));
-        if (!/\.(html|js|css)$/i.test(base)) return;          // only code files
+        if (!WATCHED_CODE.test(base)) return;                  // only code files
         if (/^(server|specificUser)\.js$/i.test(base)) return; // never self-reload
+        const file = path.join(dir, base), sig = codeFileSig(file);
+        if (codeFileSeen.get(file) === sig) return;            // read or touched, not changed
+        codeFileSeen.set(file, sig);
         scheduleReload();
       } catch (e) { console.error('fs.watch handler error:', e); }
     });
@@ -2332,7 +2558,10 @@ function deleteImageFile(imageUrl) {
 }
 
 //  MIDDLEWARE 
-app.use(express.json({ limit: '32mb' }));  // headroom for base64 image/PDF attachments
+// Attachments arrive as base64 data URLs, which inflate the payload by 4/3 — so a
+// 100 MB PDF (the client-side cap) is ~134 MB on the wire. 150mb leaves headroom
+// for the JSON envelope without being unbounded.
+app.use(express.json({ limit: '150mb' }));
 
 // API responses must never be cached  otherwise the browser can serve a stale
 // isDM / sheet list, making the DM badge and the sidebar disagree.
@@ -2395,27 +2624,84 @@ app.use((req, res, next) => {
   next();
 });
 
-// Block server-side / sensitive files from being downloaded by anyone. Covers source
-// (server.js, specificUser.js, package manifests, the launcher), operational files
-// (the SQLite DB — full campaign data + player tokens!, logs, lock, secrets), and any
-// dotfile. The static middleware below would otherwise serve these from the web root.
-app.use((req, res, next) => {
-  const p = req.path;
-  if (
-    /^\/(server\.js|specificUser\.js|package(-lock)?\.json|start\.ps1)$/i.test(p) ||
-    /\.(db|log|lock|ps1|sqlite|sqlite3)$/i.test(p) ||   // DB, logs, lock, scripts anywhere
-    /(^|\/)\.[^/]/.test(p) ||                             // any dotfile (.player-cookie-secret, etc.)
-    /(^|\/)node_modules\//i.test(p)                       // never expose deps
-  ) return res.status(403).end();
-  next();
-});
+// ── What the web root may hand out ────────────────────────────────────────────
+// The static handlers below serve the whole project folder, so this gate decides what a
+// browser can download. It judges the file that WOULD BE READ — the URL percent-decoded
+// and resolved to its real name on disk — not req.path, which is the raw URL. The rules
+// used to test the raw URL, and "/map_data%2Edb", "//server.js", "/SPECIF~1.JS" (an 8.3
+// alias) and "/server.js::$DATA" (an NTFS stream) all walked past them and were served:
+// the whole database, the DM key file and the secret Wild Magic table included.
+//
+//   Everyone:   never server source or its old copies, keys, the database, logs, scripts,
+//               notes (.md — the secret Wild Magic table is one), dotfiles, node_modules.
+//   Not the DM: only web assets (pages, styles, scripts, images, cursors, fonts, PDFs),
+//               and nothing from the working folders (monster stat dumps, study copies,
+//               the public copy, retired files, the unit tests).
+const WEB_ROOT     = fs.realpathSync.native(__dirname);
+const STATIC_ROOTS = [path.join(__dirname, 'map_tool'), __dirname];   // the order the static handlers try them in
+const STATIC_NEVER = [
+  /(^|\/)(server\.js(\..*)?|specificUser\.js|wild-magic\.js|package(-lock)?\.json|start\.ps1)$/i,
+  /\.(db|log|lock|ps1|sqlite|sqlite3|md)$/i,
+  /(^|\/)\.[^/]/,                                  // any dotfile or dot-folder (.player-cookie-secret, .git)
+  /(^|\/)node_modules(\/|$)/i,
+  /^(map_tool\/)?content(\/|$)/i,          // the old DM content folder, should it ever come back
+];
+const STATIC_ASSET   = /\.(html|css|js|png|jpe?g|webp|gif|svg|ico|cur|ani|ttf|otf|woff2?|pdf|mp3|ogg|wav)$/i;
+const STATIC_PRIVATE = /^(db checker|db backups|learning|monster-art|showcase|_junk|test)(\/|$)/i;
 
-// Block player access to DM content files  case-insensitive so Windows NTFS
-// case folding can't bypass the check (e.g. /Content/ or /CONTENT/).
+// A URL path as plain segments joined by "/" ("npcs/npc_tool.html"), or null when it is
+// not a plain file path: bad percent-encoding, a control character, a back-slash, ":" (an
+// NTFS stream or a drive), a dot segment (encoded or not), or a segment ending in a dot or
+// a space (Windows drops those: "server.js." would open server.js).
+function cleanUrlPath(rawPath) {
+  let p;
+  try { p = decodeURIComponent(String(rawPath == null ? '' : rawPath)); } catch (_) { return null; }
+  if (/[\0-\x1f\\:*?"<>|]/.test(p)) return null;
+  const segs = p.split('/').filter(Boolean);
+  if (segs.some(seg => seg === '.' || seg === '..' || /[. ]$/.test(seg))) return null;
+  return segs.join('/');
+}
+
+// May this file be downloaded? rel: its real path under the web root, "/"-separated.
+function staticAllowed(rel, isDm) {
+  if (STATIC_NEVER.some(re => re.test(rel))) return false;
+  return !!isDm || (STATIC_ASSET.test(rel) && !STATIC_PRIVATE.test(rel));
+}
+
+// The real file a static request would be served from, relative to the web root. '' when
+// there is no such file (the request goes on to a 404); null when it resolves outside the
+// root. realpath gives the name on disk, so an 8.3 alias is judged by its real name.
+function staticTarget(rel) {
+  for (const root of STATIC_ROOTS) {
+    let real;
+    try { real = fs.realpathSync.native(path.join(root, rel)); } catch (_) { continue; }
+    const back = path.relative(WEB_ROOT, real);
+    if (!back || back.startsWith('..') || path.isAbsolute(back)) return null;
+    return back.split(path.sep).join('/');
+  }
+  return '';
+}
+
+// The gate's answer for a request path: 0 = let it through, otherwise the HTTP status to
+// refuse with. isDm is a function, so the role is only worked out when a file is at stake.
+function gateVerdict(rawPath, isDm) {
+  if (rawPath === '/') return 0;
+  // An API request is a route, not a file — but only while no dot segment (plain or
+  // percent-encoded) could carry it out of /api/ and on to the static handlers.
+  if (rawPath.startsWith('/api/')) {
+    let decoded;
+    try { decoded = decodeURIComponent(rawPath); } catch (_) { return 400; }
+    return /(^|[\\/])\.\.?([\\/]|$)/.test(decoded) ? 403 : 0;
+  }
+  const rel = cleanUrlPath(rawPath);
+  const target = rel === null ? null : staticTarget(rel);
+  if (target === null) return 403;
+  // A missing file is judged by the name asked for, so a refusal never tells "exists" from "missing".
+  return staticAllowed(target || rel, isDm()) ? 0 : 403;
+}
 app.use((req, res, next) => {
-  if (/^\/content\b/i.test(req.path) || /^\/map_tool\/content\b/i.test(req.path))
-    return res.status(403).end();
-  next();
+  const refuse = gateVerdict(req.path, () => isDM(req));
+  return refuse ? res.status(refuse).end() : next();
 });
 
 // Cache headers helper.
@@ -2437,7 +2723,7 @@ function imgHeaders(res, filePath) {
 // /locations/xxx.png, /content/ etc.) keep working unchanged.
 app.use(express.static(path.join(__dirname, 'map_tool'), { setHeaders: imgHeaders }));
 
-// Serve everything else from the Adamat web root (covers /npcs/, /specificUser.js, etc.)
+// Serve everything else from the web root (covers /npcs/, /specificUser.js, etc.)
 app.use(express.static(__dirname, { setHeaders: imgHeaders }));
 
 //  SHARED ROUTES
@@ -2455,7 +2741,16 @@ app.get('/api/whoami', (req, res) => {
   if (!dm) {
     try {
       const p = currentPlayer(req);
-      if (p) player = { pid: p.pid, name: p.name, characterId: p.character_id };
+      if (p) {
+        const ids = playerCharIds(p);
+        player = {
+          pid: p.pid, name: p.name,
+          // characterId stays the FIRST id so every existing reader keeps working;
+          // characterIds is the full list for anything that handles several.
+          characterId: ids[0] || '',
+          characterIds: ids
+        };
+      }
     } catch (_) {}
   }
   res.json({ isDM: dm, player });
@@ -2471,7 +2766,7 @@ app.get('/api/town/:town', (req, res) => {
   state.npcImages      = getAllNpcImages();
   state.tunnelUrl      = tunnelUrl;
   if (content) injectNpcSheetNpcs(town, content);
-  res.json({ isDM: isDM(req), content, ...state });
+  jsonIfChanged(req, res, { isDM: isDM(req), content, ...state });   // polled every second by each player's map tab
 });
 
 app.post('/api/town/:town', dmOnly, (req, res) => {
@@ -2555,7 +2850,7 @@ app.post('/api/town/:town/remove-premises', dmOnly, (req, res) => {
   const toUpdate = dbGetAll("SELECT npc_id, premises, location FROM npc_sheets WHERE location != ''")
     .filter(r => slug(r.location || '') === town && r.premises && slug(r.premises) === houseSlug)
     .map(r => r.npc_id);
-  toUpdate.forEach(id => db.run("UPDATE npc_sheets SET premises = '' WHERE npc_id = ?", [id]));
+  toUpdate.forEach(id => dbWrite("UPDATE npc_sheets SET premises = '' WHERE npc_id = ?", [id]));
   if (toUpdate.length > 0) {
     flush();
     broadcast(town, { type: 'npcSheetUpdate' });
@@ -2579,7 +2874,8 @@ app.get('/api/region/:region', (req, res) => {
     const ts = slug(r.location || '');
     if (ts) npcCountByTown[ts] = (npcCountByTown[ts] || 0) + 1;
   });
-  res.json({ isDM: isDM(req), content: loadRegionContent(region), townsWithContent, npcCountByTown, ...state });
+  // polled every second by each player's atlas tab
+  jsonIfChanged(req, res, { isDM: isDM(req), content: loadRegionContent(region), townsWithContent, npcCountByTown, ...state });
 });
 
 app.post('/api/region/:region/content', dmOnly, (req, res) => {
@@ -2592,7 +2888,7 @@ app.post('/api/region/:region/content', dmOnly, (req, res) => {
 app.get('/api/events/:town', (req, res) => {
   const town = slug(req.params.town);
   if (!sseClients.has(town)) sseClients.set(town, new Set());
-  subscribeSse(req, res, sseClients.get(town));
+  subscribeSse(req, res, sseClients.get(town), town);
 
   const state = loadTown(town);
   state.npcPlayerNotes = getAllPlayerNotes();
@@ -2737,6 +3033,14 @@ function mapDdbCharacter(d) {
 
   //  Class / level 
   const classes    = (d.classes||[]).map(c => `${c.definition?.name||''} ${c.level}`).join(' / ');
+  // Subclass per class ({ sorcerer: 'Wild Magic' }) — the sheet's class editor shows it
+  // and the subclass features key off it.
+  const subclasses = {};
+  (d.classes||[]).forEach(c => {
+    const cn = String(c.definition?.name || '').toLowerCase();
+    const sn = c.subclassDefinition?.name;
+    if (cn && sn) subclasses[cn] = String(sn);
+  });
   const totalLevel = Math.max(1, (d.classes||[]).reduce((s,c) => s + (c.level||0), 0));
   const profBonus  = Math.ceil(totalLevel / 4) + 1;
 
@@ -2835,6 +3139,7 @@ function mapDdbCharacter(d) {
     ep: String(d.currencies?.ep || 0), gp: String(d.currencies?.gp || 0),
     pp: String(d.currencies?.pp || 0),
     ...(spellClass ? { spellClass, spellAbility } : {}),
+    ...(Object.keys(subclasses).length ? { subclasses } : {}),
     ...skillProfs,
     ...saveProfs,
   };
@@ -2921,6 +3226,35 @@ app.get('/api/classes', (req, res) => {
   res.json(flattenRows(db.exec('SELECT name, source, data FROM classes ORDER BY name'), ['data']));
 });
 
+// Subclass rules. Book text, so only the DM and the game's players can read it — not an
+// anonymous visitor who happens on the tunnel URL.
+app.get('/api/subclasses', dmOrPlayer, (req, res) => {
+  const rows = dbGetAll('SELECT cls, name, source, data FROM subclasses ORDER BY cls, name', []);
+  res.json(rows.map(r => Object.assign({ cls: r.cls, name: r.name, source: r.source }, safeJson(r.data, {}))));
+});
+
+// DM only: replace-or-insert subclasses by (class, name). Body: { subclasses: [...] }.
+// Each entry: { cls, name, source, page, intro, spells, spellsBy?, spellsByLabel?, features: [{ level, name, summary, text, ... }] }.
+app.post('/api/subclasses/import', dmOnly, (req, res) => {
+  const list = req.body && Array.isArray(req.body.subclasses) ? req.body.subclasses : null;
+  if (!list) return res.status(400).json({ error: 'Expected { subclasses: [...] }.' });
+  let saved = 0; const skipped = [];
+  list.forEach(s => {
+    const cls = String((s && s.cls) || '').trim().toLowerCase();
+    const name = String((s && s.name) || '').trim();
+    if (!cls || !name || !Array.isArray(s.features)) { skipped.push(name || '(unnamed)'); return; }
+    const data = { page: s.page || null, intro: String(s.intro || ''), spells: s.spells || null,
+                   features: s.features.map(f => ({ ...f, level: parseInt(f.level, 10) || 1, name: String(f.name || ''), summary: String(f.summary || ''), text: String(f.text || '') })) };
+    // Spells that depend on a pick (Circle of the Land: { Arctic: { 3: [...] }, ... }).
+    if (s.spellsBy && typeof s.spellsBy === 'object') { data.spellsBy = s.spellsBy; data.spellsByLabel = String(s.spellsByLabel || ''); }
+    dbWrite('INSERT INTO subclasses (cls, name, source, data) VALUES (?, ?, ?, ?) ON CONFLICT(cls, name) DO UPDATE SET source = excluded.source, data = excluded.data',
+           [cls, name, String(s.source || ''), JSON.stringify(data)]);
+    saved++;
+  });
+  flush();
+  res.json({ ok: true, saved, skipped });
+});
+
 app.post('/api/classes/reset', dmOnly, (req, res) => {
   seedClasses(true);   // restore missing built-ins only; never deletes/overwrites (see races/reset)
   flush();
@@ -2937,6 +3271,7 @@ const KNOWN_SPELL_FIELDS = new Set([
   'effect','area','confidence','trigger','resave',
   'ritual','concentration','tags',
   'scaleDice','scaleStep','scaleBase',   // structured upcast scaling for the slot dropdown
+  'roll','rollLabel','rollTable',        // a non-damage roll: its dice, what it decides, the result per number
   'seedMismatch',                        // note on a spell whose seed metadata is believed wrong (see spell-rules-batch-07..09)
 ]);
 
@@ -2974,7 +3309,7 @@ app.post('/api/spells/import', dmOnly, (req, res) => {
         if (Array.isArray(sp[k]) && !sp[k].length) return;
         merged[k] = sp[k];
       });
-      db.run('UPDATE spells SET level = ?, school = ?, source = ?, data = ? WHERE name = ?', [
+      dbWrite('UPDATE spells SET level = ?, school = ?, source = ?, data = ? WHERE name = ?', [
         sp.level != null ? Number(sp.level) : row.level,
         sp.school || row.school,
         sp.source || row.source,
@@ -2983,7 +3318,7 @@ app.post('/api/spells/import', dmOnly, (req, res) => {
       updated++;
     } else {
       const { name: _n, level, school, source, ...data } = sp;
-      db.run('INSERT INTO spells (name, level, school, source, data) VALUES (?,?,?,?,?)', [
+      dbWrite('INSERT INTO spells (name, level, school, source, data) VALUES (?,?,?,?,?)', [
         name, Number(level) || 0, school || '', source || '', JSON.stringify(data),
       ]);
       inserted++;
@@ -3023,12 +3358,19 @@ app.get('/api/npc-sheets', (req, res) => {
   // A player sees the whole party: their own character (editable) plus every other
   // party member as a read-only summary. The list is lightweight; details come from
   // /api/npc-sheet/:id (full for their own, summary for the rest).
-  const p    = currentPlayer(req);
-  const myId = (p && p.character_id) ? slug(p.character_id) : '';
+  const p     = currentPlayer(req);
+  const myIds = playerCharIds(p);
+  const myId  = myIds[0] || '';
   const sheets = all
-    .filter(s => s.inParty || slug(s.npcId) === myId)
-    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: slug(s.npcId) === myId, senses: s.senses || '' }));
-  res.json({ isDM: false, sheets, myCharacterId: myId });
+    .filter(s => s.inParty || myIds.includes(slug(s.npcId)))
+    // hp/hpMax ride along so a player's initiative rows show the party's HP the
+    // moment combat starts. This list is party members only, whose HP players are
+    // meant to see — monster HP is filtered separately, in combatStateFor().
+    // mine = every sheet this player controls, not only the first: each linked
+    // sheet is fully theirs to edit.
+    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: myIds.includes(slug(s.npcId)), senses: s.senses || '', ac: s.ac || '', hp: s.hp || '', hpMax: s.hpMax || '' }));
+  // myCharacterId stays the first id for existing readers; myCharacterIds is the list.
+  res.json({ isDM: false, sheets, myCharacterId: myId, myCharacterIds: myIds });
 });
 
 app.get('/api/npc-sheet/:id', (req, res) => {
@@ -3039,11 +3381,12 @@ app.get('/api/npc-sheet/:id', (req, res) => {
   if (!dm) {
     // The player's own character → full, editable.
     if (canEditCharacter(req, npcId)) {
-      return res.json({ isDM: false, canEdit: true, sheet: sheet || { npcId, name: '', type: 'character', image: null, charData: {}, monsterData: {}, notes: [], playerNotes: [] } });
+      // polled every second by the player's sheet tab
+      return jsonIfChanged(req, res, { isDM: false, canEdit: true, sheet: sheet || { npcId, name: '', type: 'character', image: null, charData: {}, monsterData: {}, notes: [], playerNotes: [] } });
     }
     // Another party member → read-only summary (name, portrait, class & level, shared notes).
     if (sheet && sheet.inParty) {
-      return res.json({ isDM: false, canEdit: false, sheet: partySummarySheet(sheet) });
+      return jsonIfChanged(req, res, { isDM: false, canEdit: false, sheet: partySummarySheet(sheet) });
     }
     // Not a party member (and not theirs) → denied.
     return res.status(403).json({ isDM: false, error: 'Not visible to players' });
@@ -3055,7 +3398,7 @@ app.get('/api/npc-sheet/:id', (req, res) => {
       sheet: { npcId, name: '', type: 'character', image: null, charData: {}, monsterData: {}, notes: [], playerNotes: [] }
     });
   }
-  res.json({ isDM: true, sheet });
+  jsonIfChanged(req, res, { isDM: true, sheet });
 });
 
 app.post('/api/npc-sheet/:id', dmOrOwner, (req, res) => {
@@ -3070,7 +3413,20 @@ app.post('/api/npc-sheet/:id', dmOrOwner, (req, res) => {
   const playerNotes = current ? current.playerNotes : [];
   // Preserve party membership if the client didn't include it in this save.
   const inParty = req.body.inParty !== undefined ? req.body.inParty : (current ? current.inParty : false);
+  // Server-owned charData keys (a held Bardic Inspiration die, the last Wild Magic
+  // surge) are carried forward from the stored sheet — never taken from the client,
+  // whose copy may be older than the change, and never injectable by a client.
+  if (req.body.charData && typeof req.body.charData === 'object') {
+    SERVER_OWNED_CHAR_KEYS.forEach(k => {
+      const v = current && current.charData ? current.charData[k] : undefined;
+      if (v === undefined) delete req.body.charData[k];
+      else req.body.charData[k] = v;
+    });
+  }
   saveNpcSheet(npcId, { ...req.body, npcId, playerNotes, inParty });
+  // Made a throwaway by hand (the NPC tool's "+ NPC", or its Recurring box unticked):
+  // remember that, so the automatic sweep never takes it. See manualThrowaways.
+  if (req.body.undeletable === false && (!current || current.undeletable !== false)) setManualThrowaway(npcId, true);
   broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
   const newLoc = slug(req.body.location || '');
   const townsToUpdate = new Set([oldLoc, newLoc].filter(Boolean));
@@ -3108,7 +3464,7 @@ app.patch('/api/npc-sheet/:id/rename', dmOrOwner, (req, res) => {
   const name   = (req.body.name || '').trim();
   if (!name) return res.status(400).json({ error: 'Name is required' });
   const before = loadNpcSheet(npcId);
-  db.run('UPDATE npc_sheets SET name = ? WHERE npc_id = ?', [name, npcId]);
+  dbWrite('UPDATE npc_sheets SET name = ? WHERE npc_id = ?', [name, npcId]);
   flush();
   const after = loadNpcSheet(npcId);
   // Migrate visibility, DM edits, and schema from old name to new name in the town
@@ -3121,6 +3477,31 @@ app.patch('/api/npc-sheet/:id/rename', dmOrOwner, (req, res) => {
   if (after) broadcastNpc({ type: 'sheetUpdate', npcId, sheet: after });
   if (loc) broadcast(loc, { type: 'npcSheetUpdate' });
   res.json({ ok: true });
+});
+
+// Set just the CURRENT HP on a sheet, without rewriting the whole thing. The
+// initiative panel posts here when its HP box is edited, so damage entered in combat
+// lands on the creature's own sheet — and the sheet posts to /api/combat/combatant
+// when edited there, keeping the two in step in both directions.
+//
+// Writes to monsterData.hpCurrent for a monster and charData.hpCurrent for a
+// character, so each lands in the field that sheet actually displays.
+app.post('/api/npc-sheet/:id/hp', dmOrOwner, (req, res) => {
+  const npcId = slug(req.params.id);
+  const sheet = loadNpcSheet(npcId);
+  if (!sheet) return res.status(404).json({ error: 'No such sheet' });
+  const raw = (req.body || {}).hpCurrent;
+  const hp  = (raw === null || raw === '' || raw === undefined) ? '' : String(parseInt(raw, 10) || 0);
+  if (sheet.type === 'monster') {
+    sheet.monsterData = sheet.monsterData || {};
+    sheet.monsterData.hpCurrent = hp;
+  } else {
+    sheet.charData = sheet.charData || {};
+    sheet.charData.hpCurrent = hp;
+  }
+  saveNpcSheet(npcId, sheet);
+  broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  res.json({ ok: true, hpCurrent: hp });
 });
 
 // Image upload  client sends the file as a base64 data URL inside JSON.
@@ -3285,12 +3666,23 @@ app.post('/api/town/:town/extra-map', dmOnly, async (req, res) => {
   res.json({ ok: true, url: imgPath });
 });
 
-// "Sync players": push a hard refresh to every open PLAYER tool (atlas + NPC tool),
-// skipping the DM's own tabs. Each tool reloads on `dr-reload`, which restarts its SSE +
-// polling from a clean state — recovering from any drift: dropped connections, buffered
-// tunnels, stale tabs. The DM (who clicks this) isn't reloaded out from under themselves.
+// "Sync players": pull every open PLAYER tool back into step, skipping the DM's own
+// tabs. The DM (who clicks this) isn't touched.
+//
+// This used to send `dr-reload`, i.e. location.reload() in every player tab. That
+// worked, but a reload throws away everything the page was holding that is not on
+// the server: an open dice log, a scroll position, a half-typed note, which map
+// panel was expanded. Players had their tab rearranged under them every time the
+// DM pressed a button meant only to fix drift.
+//
+// `dr-resync` instead: each tool re-fetches its state and re-applies it through the
+// same path its poller already uses. Same recovery from dropped connections,
+// buffered tunnels and stale tabs — the page keeps its UI.
+//
+// `dr-reload` still exists and is still sent by the file watcher, where a real
+// reload IS the point: the page's own code changed on disk.
 app.post('/api/sync-players', dmOnly, (req, res) => {
-  broadcastPlayers({ type: 'dr-reload' });
+  broadcastPlayers({ type: 'dr-resync' });
   res.json({ ok: true });
 });
 
@@ -3300,7 +3692,7 @@ app.post('/api/npc-sheet/:id/send-portrait-to-players', dmOnly, (req, res) => {
   if (!existing) return res.status(404).json({ error: 'NPC not found' });
   const existingNotes = Array.isArray(existing.playerNotes) ? existing.playerNotes : (existing.playerNotes?.notes || []);
   const newPlayerNotes = { notes: existingNotes, image: req.body.image ?? null };
-  db.run('UPDATE npc_sheets SET player_notes = ? WHERE npc_id = ?', [JSON.stringify(newPlayerNotes), npcId]);
+  dbWrite('UPDATE npc_sheets SET player_notes = ? WHERE npc_id = ?', [JSON.stringify(newPlayerNotes), npcId]);
   flush();
   broadcastPlayerNotesToAllTowns();
   res.json({ ok: true });
@@ -3382,13 +3774,50 @@ app.post('/api/npc-sheet/:id/notes', dmOrOwner, (req, res) => {
   res.json({ ok: true, notes: sheet.notes, playerNotes: sheet.playerNotes, sig: notesSig(sheet.notes) });
 });
 
+// Every sheet id that some player controls (a player may hold several).
+function assignedNpcIds() {
+  const out = new Set();
+  dbGetAll('SELECT character_id FROM players').forEach(p => charIdList(p.character_id).forEach(id => out.add(slug(id))));
+  return out;
+}
+
+// Throwaways the DM made or marked by hand (ids), as opposed to copies spawned from the
+// monster library. The automatic sweep leaves these alone. Ids of sheets that no longer
+// exist, or that were promoted, are dropped whenever the list is written.
+function manualThrowaways() { const a = kvGet('manual_throwaways', []); return Array.isArray(a) ? a : []; }
+function setManualThrowaway(npcId, on) {
+  const id = slug(npcId || '');
+  const live = new Set(dbGetAll('SELECT npc_id FROM npc_sheets WHERE undeletable = 0').map(r => slug(r.npc_id)));
+  const next = manualThrowaways().filter(x => x !== id && live.has(x));
+  if (on && id) next.push(id);
+  kvSet('manual_throwaways', next);
+}
+
+// Move a sheet between the two systems the NPC tool shows: { keep: true } makes it a
+// sheet that returns (never swept), { keep: false } makes it a throwaway (removed by a
+// sweep once nothing uses it). DM only. Party members and players' sheets stay kept.
+app.post('/api/npc-sheet/:id/keep', dmOnly, (req, res) => {
+  const npcId = slug(req.params.id);
+  const row = dbGetOne('SELECT npc_id, in_party FROM npc_sheets WHERE npc_id = ?', [npcId]);
+  if (!row) return res.status(404).json({ error: 'No such sheet.' });
+  const keep = !(req.body && req.body.keep === false);
+  if (!keep && (row.in_party || assignedNpcIds().has(npcId))) {
+    return res.status(400).json({ error: 'A party member or a player\'s sheet cannot be a throwaway.' });
+  }
+  dbWrite('UPDATE npc_sheets SET undeletable = ? WHERE npc_id = ?', [keep ? 1 : 0, npcId]);
+  setManualThrowaway(npcId, !keep);
+  flush();
+  broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  res.json({ ok: true, npcId, undeletable: keep });
+});
+
 app.delete('/api/npc-sheet/:id', dmOnly, (req, res) => {
   const npcId = slug(req.params.id);
   const sheet = loadNpcSheet(npcId);
   const loc   = slug(sheet?.location || '');
   deleteFile(sheet?.image, IMAGES_DIR, 'npcimg_');
   (Array.isArray(sheet?.notes) ? sheet.notes : []).forEach(n => deleteFile(n.attachment && n.attachment.url, ATTACH_DIR, 'att_'));
-  db.run('DELETE FROM npc_sheets WHERE npc_id = ?', [npcId]);
+  dbWrite('DELETE FROM npc_sheets WHERE npc_id = ?', [npcId]);
   flush();
   broadcastNpc({ type: 'sheetDeleted', npcId });
   if (loc) broadcast(loc, { type: 'npcSheetUpdate' });
@@ -3410,6 +3839,13 @@ app.delete('/api/npc-sheet/:id', dmOnly, (req, res) => {
 const MONSTER_ART_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 let _monsterArtCache = { at: 0, byKey: new Map() };
 
+// Web-sized JPEG copies of the same art, produced by
+// monster-art/Convert-MonsterArt.ps1. The masters in npcs/monsters/ stay as they
+// are; these are ~86% smaller (1.41 GB -> 206 MB across the library) and the
+// tokens that display them are about 112px across, so the difference is
+// invisible on screen and large over the tunnel.
+const MONSTERS_JPEG_DIR = path.join(MONSTERS_DIR, 'jpeg images');
+
 function monsterArtIndex() {
   // Cheap re-read: the folder is small and this only refreshes every 5s.
   if (Date.now() - _monsterArtCache.at < 5000) return _monsterArtCache.byKey;
@@ -3422,6 +3858,21 @@ function monsterArtIndex() {
       if (key && !byKey.has(key)) byKey.set(key, f);
     });
   } catch (_) { /* folder may not exist yet */ }
+  // Overlay the JPEG copies AFTER the masters, so a JPEG wins wherever one
+  // exists and every key without one keeps its original file. That fallback is
+  // what makes this safe for the six images with real transparency, which the
+  // converter deliberately skips (JPEG has no alpha) -- they simply stay PNG.
+  // Deleting the whole folder reverts the app to serving masters with no
+  // further change.
+  try {
+    fs.readdirSync(MONSTERS_JPEG_DIR).forEach(f => {
+      if (path.extname(f).toLowerCase() !== '.jpg') return;
+      const key = path.basename(f, path.extname(f)).toLowerCase().replace(/[^a-z0-9]/g, '');
+      // Stored URL-encoded: the value is concatenated straight into an href by
+      // monsterArtFor(), and a raw space in a path is not a valid URL.
+      if (key) byKey.set(key, 'jpeg%20images/' + encodeURIComponent(f));
+    });
+  } catch (_) { /* not converted yet -- masters are served, exactly as before */ }
   _monsterArtCache = { at: Date.now(), byKey };
   return byKey;
 }
@@ -3474,7 +3925,7 @@ app.post('/api/monster-templates', dmOnly, (req, res) => {
   // Custom templates are keyed by name; saving the same name again updates it in place
   // rather than silently creating a near-duplicate the DM has to tell apart.
   const id = 'custom_' + slug(name);
-  db.run(
+  dbWrite(
     'INSERT OR REPLACE INTO monster_templates (template_id, name, source, cr, type, size, data, created) VALUES (?,?,?,?,?,?,?,?)',
     [id, name, 'custom', String(data.cr ?? ''), data.type || '', data.size || '', JSON.stringify(data), Date.now()]
   );
@@ -3483,7 +3934,7 @@ app.post('/api/monster-templates', dmOnly, (req, res) => {
 });
 
 app.delete('/api/monster-templates/:id', dmOnly, (req, res) => {
-  db.run('DELETE FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
+  dbWrite('DELETE FROM monster_templates WHERE template_id = ?', [slug(req.params.id)]);
   flush();
   res.json({ ok: true });
 });
@@ -3514,10 +3965,20 @@ app.post('/api/monster-templates/:id/spawn', dmOnly, (req, res) => {
     charData: {},
     monsterData: { ...data, name: displayName },
     hasMonsterSection: true,
+    // Spawned from a template: a stat block, not a person. No character sheet
+    // until the DM presses "Make it an NPC" on the sheet.
+    hasCharSection: false,
+    // A spawned copy is disposable: it exists to be dropped on a map and fought.
+    // Once its last token is gone the cleaner removes it. The template it came from
+    // is untouched, so "Wolf" stays available to spawn again forever. The DM can
+    // promote an individual to permanent from the sheet.
+    undeletable: false,
     notes: [],
     playerNotes: [],
   });
   broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  // The caller is about to save a pool token for this sheet, and that POST runs a sweep.
+  markRecentSpawn(npcId);
   res.json({ ok: true, npcId, name: displayName });
 });
 
@@ -3555,9 +4016,14 @@ app.post('/api/monster-templates/:id/spawn-group', dmOnly, (req, res) => {
     charData: {},
     monsterData: { ...data, name: base, __group__: { base, count, members } },
     hasMonsterSection: true,
+    // Spawned from a template: a stat block, not a person. No character sheet
+    // until the DM presses "Make it an NPC" on the sheet.
+    hasCharSection: false,
+    undeletable: false,   // spawned pack — swept once its tokens are gone
     notes: [], playerNotes: [],
   });
   broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  markRecentSpawn(npcId);
   res.json({ ok: true, npcId, name: base, count, members });
 });
 
@@ -3608,6 +4074,10 @@ app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
     charData: {},
     monsterData: { ...statBlock, name: member.name, hp: String(member.hpMax ?? statBlock.hp ?? '') },
     hasMonsterSection: true,
+    // Spawned from a template: a stat block, not a person. No character sheet
+    // until the DM presses "Make it an NPC" on the sheet.
+    hasCharSection: false,
+    undeletable: false,   // split off a spawned pack — still disposable
     notes: [], playerNotes: [],
   });
   // Read the pack's score BEFORE marking the member as split: groupInitiative() ignores
@@ -3623,12 +4093,15 @@ app.post('/api/combat/group/:npcId/split', dmOnly, (req, res) => {
     npcId: newId, name: member.name,
     init: (groupInit === null || groupInit === undefined) ? member.init : groupInit,
     hp: member.hp, hpMax: member.hpMax, isPlayer: false,
+    // Same stat block as the pack it left, so it keeps the member's ac.
+    ac: member.ac || md.ac,
     conditions: member.conditions, attacks: []
   }));
   reorderCombat();
   persistCombat();
   broadcastCombat();
   broadcastNpc({ type: 'sheetUpdate', npcId: newId, sheet: loadNpcSheet(newId) });
+  markRecentSpawn(newId);
   res.json({ ok: true, npcId: newId });
 });
 
@@ -3678,6 +4151,10 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
     charData: {},
     monsterData: { ...statBlock, name: base, __group__: { base, count: newMembers.length, members: newMembers } },
     hasMonsterSection: true,
+    // Spawned from a template: a stat block, not a person. No character sheet
+    // until the DM presses "Make it an NPC" on the sheet.
+    hasCharSection: false,
+    undeletable: false,   // split off a spawned pack — still disposable
     notes: [], playerNotes: [],
   });
 
@@ -3692,6 +4169,7 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
     npcId: newId, name: `${base} ×${newMembers.length}`,
     init: (groupInit === null || groupInit === undefined) ? null : groupInit,
     hp: null, hpMax: null, isPlayer: false, conditions: [], attacks: [],
+    ac: String(statBlock.ac || ''),   // same stat block as the pack it left
     isGroup: true, expanded: false, members: newMembers
   }));
 
@@ -3707,6 +4185,7 @@ app.post('/api/combat/group/:npcId/split-group', dmOnly, (req, res) => {
   persistCombat();
   broadcastCombat();
   broadcastNpc({ type: 'sheetUpdate', npcId: newId, sheet: loadNpcSheet(newId) });
+  markRecentSpawn(newId);
   res.json({ ok: true, npcId: newId, name: base, count: newMembers.length, remaining: stayed });
 });
 
@@ -3755,7 +4234,9 @@ app.get('/api/npc-events', dmOrPlayer, (req, res) => {
   // This route can't use subscribeSse() (it stores an {res,pid} entry, not a bare
   // res), so it repeats the same two behaviours: replay what the client missed,
   // and heartbeat as a real `data:` event that fires the client-side watchdog.
-  replayMissed(req, res);
+  // No scope: the NPC tool is not town-specific, so it replays the global log
+  // only — which is exactly what broadcastNpc/broadcastEverywhere write to.
+  replayMissed(req, res, GLOBAL_SCOPE);
   const hb = setInterval(() => {
     try { res.write(`data: ${JSON.stringify({ type: 'ping', t: Date.now() })}\n\n`); } catch (e) {}
   }, 20000);
@@ -3782,17 +4263,15 @@ app.post('/api/equipment', dmOnly, (req, res) => {
   if (!cats.every(c => Array.isArray(body[c]))) {
     return res.status(400).json({ error: 'weapons/armor/utility arrays required' });
   }
-  db.run('DELETE FROM equipment');
-  const stmt = db.prepare('INSERT INTO equipment (category, sort_order, data) VALUES (?,?,?)');
-  cats.forEach(cat => body[cat].forEach((item, i) => stmt.run([cat, i, JSON.stringify(item)])));
-  stmt.free();
+  dbWrite('DELETE FROM equipment');
+  cats.forEach(cat => body[cat].forEach((item, i) => dbWrite(EQUIPMENT_INSERT, [cat, i, JSON.stringify(item)])));
   flush();
   res.json({ ok: true });
 });
 
 // Reset equipment to the built-in defaults.
 app.post('/api/equipment/reset', dmOnly, (req, res) => {
-  db.run('DELETE FROM equipment');
+  dbWrite('DELETE FROM equipment');
   seedEquipment();
   flush();
   res.json({ ok: true });
@@ -3884,6 +4363,11 @@ const rollLog = [];            // newest last — the in-memory view served to p
 const ROLL_LOG_MAX = 200;      // how many the panels get; the DB keeps the full 2 weeks
 const ROLL_RETENTION_DAYS = 14;
 let _rollSeq = 0;
+// The DM's "clear" button empties the log for everyone. It is a MARK, not a delete:
+// every read starts after this time, and the rows themselves stay in the table until
+// the normal 2-week prune — so a mis-click can still be recovered from the DB.
+// Kept in kv_state so a restart doesn't bring the cleared rolls back.
+let rollClearedAt = 0;
 
 // Drop anything older than the retention window. Called on startup and after each new
 // roll, so the table can't grow without bound across a long campaign.
@@ -3898,20 +4382,30 @@ function pruneRollLog() {
 // rolls stay in the table and are reachable through /api/rolls?all=1.
 function loadRollLog() {
   const cutoff = pruneRollLog();
+  rollClearedAt = Number(kvGet('roll_log_cleared_at', 0)) || 0;
   try {
     const rows = dbGetAll(
       'SELECT * FROM roll_log WHERE ts >= ? ORDER BY ts DESC LIMIT ?',
-      [cutoff, ROLL_LOG_MAX]
+      [rollReadFrom(cutoff), ROLL_LOG_MAX]
     );
     rollLog.length = 0;
     // Stored newest-first; the buffer is oldest-first, so reverse.
-    rows.reverse().forEach(r => rollLog.push({
-      id: r.id, ts: r.ts, who: r.who, action: r.action, mode: r.mode,
-      // total is stored as TEXT to survive non-numeric rolls; restore numbers as numbers.
-      total: (r.total !== '' && !isNaN(Number(r.total))) ? Number(r.total) : r.total,
-      detail: r.detail, extra: r.extra, hidden: !!r.hidden
-    }));
+    rows.reverse().forEach(r => rollLog.push(rollRowToEntry(r)));
   } catch (e) { console.error('[rolls] could not restore log:', e.message); }
+}
+
+// The oldest ts a panel may see: inside the retention window AND after the last clear.
+function rollReadFrom(cutoff) { return Math.max(cutoff, rollClearedAt + 1); }
+
+// One roll_log row → the entry shape the panels render.
+function rollRowToEntry(r) {
+  return {
+    id: r.id, ts: r.ts, who: r.who, action: r.action, mode: r.mode,
+    // total is stored as TEXT to survive non-numeric rolls; restore numbers as numbers.
+    total: (r.total !== '' && !isNaN(Number(r.total))) ? Number(r.total) : r.total,
+    detail: r.detail, extra: r.extra, hidden: !!r.hidden,
+    ping: r.ping || null, meta: r.meta ? safeJson(r.meta, null) : null,
+  };
 }
 
 function broadcastRoll(entry) {
@@ -3929,20 +4423,53 @@ app.get('/api/rolls', (req, res) => {
   // the in-memory tail, for scrolling back through older rolls.
   if (req.query.all) {
     const cutoff = Date.now() - ROLL_RETENTION_DAYS * 86400000;
-    const rows = dbGetAll('SELECT * FROM roll_log WHERE ts >= ? ORDER BY ts ASC', [cutoff]);
-    const all = rows.map(r => ({
-      id: r.id, ts: r.ts, who: r.who, action: r.action, mode: r.mode,
-      total: (r.total !== '' && !isNaN(Number(r.total))) ? Number(r.total) : r.total,
-      detail: r.detail, extra: r.extra, hidden: !!r.hidden
-    }));
-    return res.json({ rolls: dm ? all : all.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS });
+    const rows = dbGetAll('SELECT * FROM roll_log WHERE ts >= ? ORDER BY ts ASC', [rollReadFrom(cutoff)]);
+    const all = rows.map(rollRowToEntry);
+    return res.json({ rolls: dm ? all : all.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS, clearedAt: rollClearedAt });
   }
-  res.json({ rolls: dm ? rollLog : rollLog.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS });
+  // clearedAt rides every response so a tab that missed the live 'dr-clear' event
+  // (dropped stream, tab asleep) still empties its list on the next poll.
+  res.json({ rolls: dm ? rollLog : rollLog.filter(e => !e.hidden), retentionDays: ROLL_RETENTION_DAYS, clearedAt: rollClearedAt });
+});
+
+// DM only: empty the roll log for everyone. Every open panel hears 'dr-clear' and
+// drops what it shows; the "older rolls" button can't reach past the mark either.
+app.post('/api/rolls/clear', dmOnly, (req, res) => {
+  rollClearedAt = Date.now();
+  kvSet('roll_log_cleared_at', rollClearedAt);
+  rollLog.length = 0;
+  broadcastEverywhere({ type: 'dr-clear', clearedAt: rollClearedAt });
+  res.json({ ok: true, clearedAt: rollClearedAt });
 });
 
 // Record a completed roll and fan it out. DM or a player may roll; a hidden roll
 // (b.hidden) is visible to the DM only. Only the DM may hide a roll — a player can't
 // secretly roll, so a player's hidden flag is ignored.
+// A ping is "<town>|<mapIndex>|<q>|<r>". Rejected outright rather than repaired if
+// it is malformed: a half-parsed ping would pan someone to the wrong place, which is
+// worse than no button at all.
+function sanitizePing(v) {
+  if (v == null || v === '') return null;
+  const parts = String(v).split('|');
+  if (parts.length !== 4) return null;
+  const town = slug(parts[0]).slice(0, 60);
+  const mi   = parseInt(parts[1], 10);
+  const q    = parseInt(parts[2], 10);
+  const r    = parseInt(parts[3], 10);
+  if (!town || ![mi, q, r].every(Number.isFinite)) return null;
+  if (mi < 0 || mi > 99 || Math.abs(q) > 999 || Math.abs(r) > 999) return null;
+  return [town, mi, q, r].join('|');
+}
+
+// The Metamagic banner on a spell roll: { name, pts, effect } as short plain text.
+function sanitizeMetamagic(v) {
+  if (!v || typeof v !== 'object') return null;
+  const name = String(v.name || '').trim().slice(0, 40);
+  if (!name) return null;
+  const pts = parseInt(v.pts, 10);
+  return { name, pts: Number.isFinite(pts) ? Math.max(0, Math.min(20, pts)) : null, effect: String(v.effect || '').slice(0, 200) };
+}
+
 app.post('/api/roll', dmOrPlayer, (req, res) => {
   const b = req.body || {};
   const entry = {
@@ -3955,21 +4482,325 @@ app.post('/api/roll', dmOrPlayer, (req, res) => {
     detail: String(b.detail == null ? '' : b.detail).slice(0, 200),
     extra:  b.extra == null ? null : String(b.extra).slice(0, 200),
     hidden: !!b.hidden && isDM(req),
+    // A map ping rides along as structured coords rather than text, so the roll
+    // panel can offer a "pan here" button. Stored as "town|mapIndex|q|r" — the
+    // map matters as much as the cell, since a ping on an extra map must not
+    // scroll the town map to those coordinates.
+    ping:   sanitizePing(b.ping),
   };
+  // A client can't attach meta: it carries server-made follow-up buttons (Wild Magic),
+  // and those must only ever come from the server. The one thing a sheet may add is a
+  // Metamagic note — reduced here to plain name / points / effect text.
+  const mm = sanitizeMetamagic(b.mm);
+  if (mm) entry.meta = { mm };
+  recordRoll(entry);
+  res.json({ ok: true, entry });
+});
+
+// Persist one entry and fan it out. Shared by /api/roll and the entries the server
+// writes itself (Wild Magic results, Bardic Inspiration, Song of Rest).
+// Persist before broadcasting, so a roll that reached a panel is always in the DB.
+function recordRoll(entry) {
+  entry.id   = entry.id || (Date.now() + '-' + (++_rollSeq));
+  entry.ts   = entry.ts || Date.now();
+  // A roll landing in the same millisecond as a clear would sit ON the mark and be
+  // hidden as if it were cleared; nudge it just past.
+  if (entry.ts <= rollClearedAt) entry.ts = rollClearedAt + 1;
+  entry.mode = entry.mode || 'normal';
   rollLog.push(entry);
   if (rollLog.length > ROLL_LOG_MAX) rollLog.shift();
-  // Persist before broadcasting, so a roll that reached a panel is always in the DB.
   try {
     dbWrite(
-      'INSERT OR REPLACE INTO roll_log (id,ts,who,action,mode,total,detail,extra,hidden) VALUES (?,?,?,?,?,?,?,?,?)',
+      'INSERT OR REPLACE INTO roll_log (id,ts,who,action,mode,total,detail,extra,hidden,ping,meta) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [entry.id, entry.ts, entry.who, entry.action, entry.mode,
-       entry.total == null ? '' : String(entry.total), entry.detail, entry.extra, entry.hidden ? 1 : 0]
+       entry.total == null ? '' : String(entry.total), entry.detail || '', entry.extra == null ? null : entry.extra,
+       entry.hidden ? 1 : 0, entry.ping || null, entry.meta ? JSON.stringify(entry.meta) : null]
     );
     flush();
     if (Math.random() < 0.02) pruneRollLog();   // amortised cleanup; no timer needed
   } catch (e) { console.error('[rolls] save failed:', e.message); }
   broadcastRoll(entry);
-  res.json({ ok: true, entry });
+  return entry;
+}
+
+// Replace an existing entry's meta (e.g. retire a "roll the subtable" button once it
+// has been pressed) and tell every panel to redraw that one entry.
+function updateRollMeta(id, meta) {
+  try { dbWrite('UPDATE roll_log SET meta = ? WHERE id = ?', [JSON.stringify(meta), id]); flush(); }
+  catch (e) { console.error('[rolls] meta update failed:', e.message); }
+  let entry = rollLog.find(x => x.id === id);
+  if (!entry) { const row = dbGetOne('SELECT * FROM roll_log WHERE id = ?', [id]); entry = row ? rollRowToEntry(row) : null; }
+  // A cleared entry stays cleared: redrawing it would put it back at the top of every log.
+  if (!entry || entry.ts <= rollClearedAt) return;
+  entry.meta = meta;
+  if (entry.hidden) broadcastDMs({ type: 'dr-roll-update', entry });
+  else              broadcastEverywhere({ type: 'dr-roll-update', entry });
+}
+
+// ─── WILD MAGIC SURGES ───────────────────────────────────────────────────────
+// The DM's homebrew surge table is SECRET. It is parsed and rolled here, from the
+// .md the DM edits (see wild-magic.js), and a result reaches the table only once
+// the DM has approved the roll:
+//   1. A player presses "Wild Magic" on a Wild Magic sorcerer's sheet → a REQUEST.
+//      Only the DM's streams hear about it; nothing reaches the roll log yet.
+//   2. The DM approves (or declines) it in the dice panel. Approval rolls the main
+//      table and posts the result to everyone.
+//   3. A result that points at a subtable carries a "roll it" button for the player
+//      who asked (and the DM). One approval covers the whole chain; each step can be
+//      pressed exactly once, so the button can't be used to page through the table.
+// The DM's own presses skip step 1 — the DM is the one who would approve them.
+// Optional in this public build: without the module (or without a table file) every
+// Wild Magic endpoint answers 503 and the rest of the server runs as usual.
+let WildMagic;
+try { WildMagic = require('./wild-magic'); } catch (_) { WildMagic = { load: () => null }; }
+const WILD_MAGIC_FILE = process.env.CAMPAIGN_WILD_MAGIC_FILE || path.join(__dirname, 'wild_magic_table.md');
+const WM_DENY_COOLDOWN_MS = 15000;      // after a "no", that sheet waits this long before asking again
+const WM_KEEP_MS = 7 * 86400000;        // chains (and their buttons) expire after a week
+
+function wmLoadState() {
+  const s = kvGet('wild_magic', null) || {};
+  return { requests: s.requests || {}, chains: s.chains || {}, cooldown: s.cooldown || {} };
+}
+function wmSaveState(s) {
+  const now = Date.now(), cutoff = now - WM_KEEP_MS;
+  for (const k of Object.keys(s.chains))   if ((s.chains[k].ts || 0) < cutoff) delete s.chains[k];
+  for (const k of Object.keys(s.requests)) if ((s.requests[k].ts || 0) < cutoff) delete s.requests[k];
+  for (const k of Object.keys(s.cooldown)) if (s.cooldown[k] < now - WM_DENY_COOLDOWN_MS) delete s.cooldown[k];
+  kvSet('wild_magic', s);
+}
+function wmId(prefix) { return prefix + '_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'); }
+
+// Levels in a class, read from the sheet's "Sorcerer 5 / Bard 2" string.
+function classLevelOf(sheet, cls) {
+  const m = String(((sheet && sheet.charData) || {}).classLevel || '').match(new RegExp('\\b' + cls + '\\s*(\\d+)', 'i'));
+  return m ? parseInt(m[1], 10) : 0;
+}
+// Wild Magic sorcerer level of a sheet (0 when it isn't one).
+function wildMagicLevel(sheet) {
+  const sub = String((((sheet && sheet.charData) || {}).subclasses || {}).sorcerer || '');
+  return /wild/i.test(sub) ? classLevelOf(sheet, 'sorcerer') : 0;
+}
+
+// Tell the people a request concerns — every DM, and the player who asked — that
+// the Wild Magic state changed. The payload never carries table text: clients
+// re-read /api/wild-magic/state, which is audience-filtered.
+function wmNotify(pid, extra) {
+  const data = Object.assign({ type: 'wm-state' }, extra || {});
+  broadcastDMs(data);
+  broadcastToPlayer(pid, data);
+}
+
+// What a client may see: the DM sees every open request and every pending Controlled
+// Chaos choice; a player sees only their own.
+function wmVisibleState(req) {
+  const s = wmLoadState();
+  const dm = isDM(req);
+  const pid = dm ? '' : ((currentPlayer(req) || {}).pid || '');
+  const requests = Object.values(s.requests).filter(r => dm || r.pid === pid)
+    .map(r => ({ id: r.id, npcId: r.npcId, who: r.who, ts: r.ts }));
+  const choices = Object.values(s.chains).filter(c => c.choice && (dm || c.pid === pid))
+    .map(c => ({ chain: c.id, npcId: c.npcId, who: c.who,
+                 options: c.choice.map(o => ({ n: o.n, die: o.die, text: o.text })) }));
+  return { requests, choices, tableReady: !!WildMagic.load(WILD_MAGIC_FILE) };
+}
+
+// Post a main-table result and remember where the chain goes next.
+function wmPublishMain(chain, r) {
+  chain.next = r.next ? Object.assign({ done: false }, r.next) : null;
+  const entry = recordRoll({
+    who: chain.who, action: 'Wild Magic Surge',
+    total: r.n, detail: 'd' + r.die + '[' + r.n + ']', extra: r.text,
+    meta: { wm: { chain: chain.id, npcId: chain.npcId, step: 0, next: chain.next } },
+  });
+  chain.entryId = entry.id;
+  // Tides of Chaos comes back whenever a surge happens. wmSurgeAt is server-owned
+  // (a sheet save carries it forward), so no client holding an old copy can undo it.
+  const sheet = loadNpcSheet(chain.npcId);
+  if (sheet) {
+    sheet.charData = sheet.charData || {};
+    sheet.charData.wmSurgeAt = Date.now();
+    saveNpcSheet(chain.npcId, sheet);
+    broadcastNpc({ type: 'sheetUpdate', npcId: chain.npcId, sheet: loadNpcSheet(chain.npcId) });
+  }
+}
+
+// Start a surge for an approved request (or for the DM's own press).
+function wmBegin(s, { npcId, who, pid }) {
+  const table = WildMagic.load(WILD_MAGIC_FILE);
+  if (!table) return { error: 'The Wild Magic table file is missing.' };
+  const chain = { id: wmId('wmc'), npcId, who, pid: pid || '', ts: Date.now(), step: 0, next: null };
+  s.chains[chain.id] = chain;
+  // Controlled Chaos (Wild Magic 14): roll twice and the sorcerer picks one. Both
+  // options go only to that player and the DM; nothing is public until the pick.
+  if (wildMagicLevel(loadNpcSheet(npcId)) >= 14) {
+    chain.choice = [WildMagic.rollMain(table), WildMagic.rollMain(table)];
+    return { chain: chain.id, choice: true };
+  }
+  wmPublishMain(chain, WildMagic.rollMain(table));
+  return { chain: chain.id };
+}
+
+app.get('/api/wild-magic/state', dmOrPlayer, (req, res) => res.json(wmVisibleState(req)));
+
+// Ask for a surge. A player's request waits for the DM; the DM's own press rolls now.
+app.post('/api/wild-magic/request', dmOrPlayer, (req, res) => {
+  const npcId = slug((req.body || {}).npcId || '');
+  if (!npcId || !canEditCharacter(req, npcId)) return res.status(403).json({ error: 'forbidden' });
+  const sheet = loadNpcSheet(npcId);
+  if (!sheet) return res.status(404).json({ error: 'No such sheet' });
+  if (!WildMagic.load(WILD_MAGIC_FILE)) return res.status(503).json({ error: 'The Wild Magic table file is missing.' });
+  const s = wmLoadState();
+  const who = sheet.name || npcId;
+  if (isDM(req)) {
+    const out = wmBegin(s, { npcId, who, pid: '' });
+    wmSaveState(s);
+    if (out.choice) wmNotify('');
+    return res.json(Object.assign({ ok: true, approved: true }, out));
+  }
+  const pid = (currentPlayer(req) || {}).pid || '';
+  // One open request per sheet: pressing again only re-shows the wait, so the button
+  // can't queue up a pile of prompts for the DM.
+  const open = Object.values(s.requests).find(r => r.npcId === npcId);
+  if (open) return res.json({ ok: true, pending: true, id: open.id });
+  if (s.cooldown[npcId] && Date.now() - s.cooldown[npcId] < WM_DENY_COOLDOWN_MS)
+    return res.status(429).json({ error: 'The DM just declined — wait a moment before asking again.' });
+  const r = { id: wmId('wmr'), npcId, who, pid, ts: Date.now() };
+  s.requests[r.id] = r;
+  wmSaveState(s);
+  wmNotify(pid, { asked: { id: r.id, who } });
+  res.json({ ok: true, pending: true, id: r.id });
+});
+
+// The DM's decision on a pending request.
+app.post('/api/wild-magic/:id/decide', dmOnly, (req, res) => {
+  const s = wmLoadState();
+  const r = s.requests[String(req.params.id)];
+  if (!r) return res.status(404).json({ error: 'That request is gone (already decided?)' });
+  delete s.requests[r.id];
+  const approve = !!(req.body || {}).approve;
+  const out = approve ? wmBegin(s, r) : {};
+  if (!approve) s.cooldown[r.npcId] = Date.now();
+  wmSaveState(s);
+  wmNotify(r.pid, { decided: { id: r.id, npcId: r.npcId, approved: approve, who: r.who } });
+  res.json(Object.assign({ ok: true, approved: approve }, out));
+});
+
+// Controlled Chaos: the sorcerer (or the DM) picks one of the two rolls.
+app.post('/api/wild-magic/chain/:chain/choose', dmOrPlayer, (req, res) => {
+  const s = wmLoadState();
+  const c = s.chains[String(req.params.chain)];
+  if (!c || !c.choice) return res.status(404).json({ error: 'Nothing to choose' });
+  if (!canEditCharacter(req, c.npcId)) return res.status(403).json({ error: 'forbidden' });
+  const pick = c.choice[parseInt((req.body || {}).pick, 10) === 1 ? 1 : 0];
+  delete c.choice;
+  wmPublishMain(c, pick);
+  wmSaveState(s);
+  wmNotify(c.pid);
+  res.json({ ok: true });
+});
+
+// Roll the subtable a chain is waiting on — exactly once per step.
+app.post('/api/wild-magic/chain/:chain/next', dmOrPlayer, (req, res) => {
+  const s = wmLoadState();
+  const c = s.chains[String(req.params.chain)];
+  if (!c) return res.status(404).json({ error: 'That surge has expired' });
+  if (!canEditCharacter(req, c.npcId)) return res.status(403).json({ error: 'forbidden' });
+  if (!c.next || c.next.done) return res.status(409).json({ error: 'Already rolled' });
+  const table = WildMagic.load(WILD_MAGIC_FILE);
+  const r = table && WildMagic.rollSub(table, c.next.id);
+  if (!r) return res.status(503).json({ error: 'That subtable is missing from the table file.' });
+  // Retire the button on the entry that offered this roll…
+  c.next.done = true;
+  updateRollMeta(c.entryId, { wm: { chain: c.id, npcId: c.npcId, step: c.step || 0, next: c.next } });
+  // …and post the new result, which may offer the next roll in turn.
+  c.step = (c.step || 0) + 1;
+  c.next = r.next ? Object.assign({ done: false }, r.next) : null;
+  const entry = recordRoll({
+    who: c.who, action: 'Wild Magic — ' + r.title,
+    total: r.n, detail: 'd' + r.die + '[' + r.n + ']', extra: r.text,
+    meta: { wm: { chain: c.id, npcId: c.npcId, step: c.step, next: c.next } },
+  });
+  c.entryId = entry.id;
+  wmSaveState(s);
+  res.json({ ok: true });
+});
+
+// ─── BARDIC INSPIRATION + SONG OF REST ───────────────────────────────────────
+// Die sizes by bard level (PHB): Inspiration d6/d8/d10/d12 at 1/5/10/15,
+// Song of Rest d6/d8/d10/d12 at 2/9/13/17.
+function bardicDie(lv) { return lv >= 15 ? 12 : lv >= 10 ? 10 : lv >= 5 ? 8 : 6; }
+function songDie(lv)   { return lv >= 17 ? 12 : lv >= 13 ? 10 : lv >= 9 ? 8 : 6; }
+const SONG_TTL_MS = 2 * 3600000;   // a short rest is an hour; the prompt stays up a little longer
+
+// Give a party member a Bardic Inspiration die. The die lands on THEIR sheet, marked
+// as a bardic die with its size, giver and duration. The bard's own use-counter is
+// spent by the bard's sheet only once this succeeds.
+app.post('/api/bardic-inspiration/give', dmOrPlayer, (req, res) => {
+  const b = req.body || {};
+  const from = slug(b.from || ''), to = slug(b.to || '');
+  if (!from || !to || !canEditCharacter(req, from)) return res.status(403).json({ error: 'forbidden' });
+  if (from === to) return res.status(400).json({ error: 'A bard can\'t inspire themselves.' });
+  const bard = loadNpcSheet(from), target = loadNpcSheet(to);
+  if (!bard || !target) return res.status(404).json({ error: 'No such sheet' });
+  const lv = classLevelOf(bard, 'bard');
+  if (!lv) return res.status(400).json({ error: 'Only a bard can give Bardic Inspiration.' });
+  // A player may inspire party members (and their own other sheets); the DM anyone.
+  if (!target.inParty && !canEditCharacter(req, to)) return res.status(403).json({ error: 'forbidden' });
+  target.charData = target.charData || {};
+  // RAW: a creature can hold only one Bardic Inspiration die at a time.
+  if (target.charData.bardicInsp) return res.status(409).json({ error: (target.name || to) + ' already has a Bardic Inspiration die.' });
+  const die = bardicDie(lv);
+  target.charData.bardicInsp = { die, from: bard.name || from, fromId: from, ts: Date.now(), minutes: 10 };
+  saveNpcSheet(to, target);
+  broadcastNpc({ type: 'sheetUpdate', npcId: to, sheet: loadNpcSheet(to) });
+  recordRoll({
+    who: bard.name || from, action: 'Bardic Inspiration → ' + (target.name || to),
+    total: 'd' + die, detail: 'Bardic Inspiration die (d' + die + ')',
+    extra: 'Lasts 10 minutes — add it to one ability check, attack roll or saving throw.',
+  });
+  res.json({ ok: true, die });
+});
+
+// Spend (roll) or discard the Bardic Inspiration die a sheet is holding.
+app.post('/api/npc-sheet/:id/bardic-use', dmOrOwner, (req, res) => {
+  const npcId = slug(req.params.id);
+  const sheet = loadNpcSheet(npcId);
+  const bi = sheet && sheet.charData && sheet.charData.bardicInsp;
+  if (!bi) return res.status(404).json({ error: 'No Bardic Inspiration die to use.' });
+  delete sheet.charData.bardicInsp;
+  saveNpcSheet(npcId, sheet);
+  broadcastNpc({ type: 'sheetUpdate', npcId, sheet: loadNpcSheet(npcId) });
+  if ((req.body || {}).discard) return res.json({ ok: true, discarded: true });
+  const n = crypto.randomInt(1, bi.die + 1);
+  recordRoll({
+    who: sheet.name || npcId, action: 'Bardic Inspiration (from ' + bi.from + ')',
+    total: n, detail: '1d' + bi.die + '[' + n + ']', extra: 'add to the ability check, attack roll or save',
+  });
+  res.json({ ok: true, total: n });
+});
+
+// Song of Rest: the bard starts it; every party member's open sheet then offers to
+// spend a Hit Die with the song die added (or to pass).
+app.get('/api/song-of-rest', dmOrPlayer, (req, res) => {
+  const song = kvGet('song_of_rest', null);
+  res.json({ song: (song && Date.now() - song.ts < SONG_TTL_MS) ? song : null });
+});
+app.post('/api/song-of-rest', dmOrPlayer, (req, res) => {
+  const from = slug((req.body || {}).from || '');
+  if (!from || !canEditCharacter(req, from)) return res.status(403).json({ error: 'forbidden' });
+  const bard = loadNpcSheet(from);
+  const lv = classLevelOf(bard, 'bard');
+  if (lv < 2) return res.status(400).json({ error: 'Song of Rest needs Bard level 2.' });
+  const die = songDie(lv);
+  const song = { id: wmId('song'), bardId: from, bard: bard.name || from, die, ts: Date.now() };
+  kvSet('song_of_rest', song);
+  broadcastEverywhere({ type: 'song-of-rest', song });
+  recordRoll({
+    who: bard.name || from, action: 'Song of Rest',
+    total: 'd' + die, detail: 'Song of Rest (d' + die + ')',
+    extra: 'Anyone spending Hit Dice this short rest may add a d' + die + ' to the healing.',
+  });
+  res.json({ ok: true, song });
 });
 
 // ─── ATTACK-USAGE TRACKING (per character) ───────────────────────────────────
@@ -4023,32 +4854,185 @@ app.post('/api/attack-usage', dmOrPlayer, (req, res) => {
 // DB once it's open — see openDb().then(...), because `db` isn't ready at module load).
 let combatState = { combatants: [], activeIdx: 0, round: 1, active: false };
 
-function broadcastCombat() { broadcastEverywhere({ type: 'combat', state: combatState }); }
+// ── what a PLAYER is allowed to see of the initiative order ──────────────────
+// Two rules, both enforced HERE rather than in the panel's markup: the combat
+// state is sent to every tab over SSE, so anything merely hidden with CSS or
+// skipped while rendering would still be sitting in the payload for anyone who
+// opened devtools.
+//
+//   1. A MONSTER's AC and HP are the DM's information. Players see the row (they
+//      know a creature is acting, and when) with no numbers on it — no ac, no hp,
+//      no hpMax, and no per-member hp inside a pack. A PLAYER CHARACTER's own
+//      numbers stay: the party sheet is theirs and they track it anyway.
+//   2. A creature whose TOKEN THE DM HAS HIDDEN is not in the order at all. The
+//      hidden flag already means "the table does not know this is here", and
+//      leaving its name and initiative on the list would announce the ambush the
+//      hidden token exists to conceal.
+//
+// hpMax is dropped alongside hp deliberately: "—/58" still tells the party how
+// tough the thing is, which is most of what hiding HP is meant to withhold.
+
+// Every npcId that has a HIDDEN token instance on some map. Mirrors placedPoolIds()
+// but keyed on the pool token's source sheet, since combat rows are keyed by npcId.
+function hiddenTokenNpcIds() {
+  const pool = getTokenPool();
+  const byId = new Map(pool.map(t => [String(t.id), t]));
+  const out = new Set();
+  const eat = locPos => {
+    const toks = locPos && locPos['__tokens__'];
+    if (!Array.isArray(toks)) return;
+    toks.forEach(t => {
+      if (!t || !t.hidden) return;
+      const pt = byId.get(String(t.poolId));
+      if (pt && pt.npcId) out.add(slug(pt.npcId));
+    });
+  };
+  try {
+    dbGetAll('SELECT loc_pos FROM town_state').forEach(r => eat(safeJson(r.loc_pos, {})));
+    dbGetAll('SELECT extra_maps FROM town_content').forEach(r => {
+      const ex = safeJson(r.extra_maps, []);
+      (Array.isArray(ex) ? ex : []).forEach(m => eat(m && m.locPositions));
+    });
+    dbGetAll('SELECT locations FROM region_content').forEach(r => eat(safeJson(r.locations, {})));
+  } catch (_) { /* a read failure must never break combat for the table */ }
+  return out;
+}
+
+// Strip a combatant down to what a player may see. mine is the npcId of the
+// character this player controls — their own numbers are never hidden.
+// mine is the list of npcIds this player controls (empty for the broadcast view).
+function playerSafeCombatant(c, mine) {
+  const isOwn = Array.isArray(mine) && mine.includes(slug(c.npcId || ''));
+  // A player character's row is untouched: isPlayer marks party members, and a
+  // player may see the whole party's HP the way they always could round the table.
+  if (c.isPlayer || isOwn) return c;
+  // down replaces the HP numbers for the one fact that is not secret: whether the
+  // creature has dropped. A monster falling over is plainly visible at the table, and
+  // the greyed-out row is how the order stays readable — but it is a BOOLEAN, so it
+  // says "it is down" without saying at what HP, or how much it had.
+  const down = (c.hp !== null && c.hp !== undefined && c.hp <= 0);
+  const out = { ...c, ac: '', hp: null, hpMax: null, down };
+  if (Array.isArray(c.members)) {
+    // A pack's per-member HP is what groupSummary totals, so it has to go too or
+    // the summary would rebuild the number that was just removed. Each member keeps
+    // its own down flag, which is what the "x3 still standing" count is built from —
+    // the party can see how many of the pack are still on their feet.
+    out.members = c.members.map(m => ({
+      ...m, hp: null, hpMax: null,
+      down: (m.hp !== null && m.hp !== undefined && m.hp <= 0)
+    }));
+  }
+  return out;
+}
+
+// req may be a real request (the GET below) or the marker object the broadcast
+// passes, which stands for "every player at once" and so belongs to no character:
+// the fan-out is one message to many players, and a per-player payload would need
+// one message each. The effect is that over SSE a player's OWN row is filtered
+// like any other; the GET they make on load restores their own numbers, and that
+// is also what the panel re-reads whenever it needs them.
+function combatStateFor(req) {
+  const everyPlayer = !!(req && req._playersView);
+  if (!everyPlayer && isDM(req)) return combatState;
+  const p = everyPlayer ? null : currentPlayer(req);
+  const mine = playerCharIds(p);
+  const hidden = hiddenTokenNpcIds();
+  const combatants = combatState.combatants
+    .filter(c => !hidden.has(slug(c.npcId || '')))
+    .map(c => playerSafeCombatant(c, mine));
+  // activeIdx points into the FULL list, so it has to be remapped onto the
+  // filtered one or the wrong row would be highlighted as taking its turn. If the
+  // creature whose turn it is was filtered out, no row is marked active — which is
+  // right: the players are not meant to know something hidden is acting.
+  const activeNpc = (combatState.combatants[combatState.activeIdx] || {}).npcId;
+  const activeIdx = combatants.findIndex(c => c.npcId === activeNpc);
+  return {
+    combatants,
+    activeIdx: activeIdx < 0 ? 0 : activeIdx,
+    round: combatState.round,
+    active: combatState.active
+  };
+}
+
+// The DM's tabs get the true state; player tabs get the filtered one. Two fan-outs
+// rather than one, because the payloads genuinely differ.
+function broadcastCombat() {
+  broadcastDMs({ type: 'combat', state: combatState });
+  const forPlayers = combatStateFor({ _playersView: true });
+  broadcastPlayers({ type: 'combat', state: forPlayers });
+}
 // Combat is small and valuable mid-session, so persist it synchronously — that way even a
 // hard kill (no graceful shutdown signal) can't lose the in-progress encounter.
 function persistCombat() {
   try {
-    db.run('INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)', ['combat', JSON.stringify(combatState)]);
+    dbWrite('INSERT OR REPLACE INTO kv_state (key, value) VALUES (?, ?)', ['combat', JSON.stringify(combatState)]);
     if (typeof flushSync === 'function') flushSync(); else flush();
   } catch (_) {}
 }
 function loadCombatFromDb() {
   const saved = kvGet('combat', null);
   if (saved && typeof saved === 'object' && Array.isArray(saved.combatants)) combatState = saved;
+  backfillCombatAc();
+}
+
+// A combat entry is a snapshot taken when the creature was ADDED, so an encounter that was
+// already running when `ac` was introduced has combatants with no AC at all — their rows
+// would show no shield for the rest of the fight. Fill any missing one in from the
+// creature's own sheet. Only touches entries where ac is absent, so a DM-edited value is
+// never overwritten, and it is cheap: it reads a sheet only for the entries still missing.
+function backfillCombatAc() {
+  let changed = false;
+  (combatState.combatants || []).forEach(c => {
+    if (c.ac !== undefined && c.ac !== null && String(c.ac) !== '') return;
+    let ac = '';
+    try {
+      const sheet = loadNpcSheet(slug(c.npcId));
+      const md = (sheet && sheet.monsterData) || {}, cd = (sheet && sheet.charData) || {};
+      // A pack shares one stat block, so any member's ac is the pack's.
+      ac = String(md.ac || cd.ac || (c.members && c.members[0] && c.members[0].ac) || '');
+    } catch (_) { ac = ''; }
+    if (ac) { c.ac = ac.slice(0, 40); changed = true; }
+  });
+  return changed;
 }
 
 // Sanitise one combatant's attack list (derived on the client, mirrored here for sync).
 function sanitizeAttacks(arr) {
   if (!Array.isArray(arr)) return [];
+  // The first of the values that is filled in ('' and null are not).
+  const filled = (...values) => { const v = values.find(x => x != null && x !== ''); return v == null ? '' : v; };
   return arr.slice(0, 60).map(a => ({
     source:   ['weapon', 'trait', 'spell'].includes(a.source) ? a.source : 'weapon',
     name:     String(a.name || 'Attack').slice(0, 80),
-    bonus:    String(a.bonus == null ? '' : a.bonus).slice(0, 12),
+    // The sheet writes `bonus` and `dmgType`; the combat panel's own "add a monster" writes the
+    // stat block's names (`toHit`, `damageType`). One shape is stored.
+    bonus:    String(filled(a.bonus, a.toHit)).slice(0, 12),
     damage:   String(a.damage == null ? '' : a.damage).slice(0, 40),
-    dmgType:  String(a.dmgType == null ? '' : a.dmgType).slice(0, 24),
+    dmgType:  String(filled(a.dmgType, a.damageType)).slice(0, 24),
     heal:     String(a.heal == null ? '' : a.heal).slice(0, 40),
     save:     String(a.save == null ? '' : a.save).slice(0, 24),
     extras:   Array.isArray(a.extras) ? a.extras.slice(0, 10).map(e => ({ title: String(e.title || '').slice(0, 40), dice: String(e.dice || '').slice(0, 40) })) : [],
+    // The action's own text ("Melee Weapon Attack: +3 to hit…"). A combat entry is a
+    // snapshot, so an entry saved before the tool filled in `bonus` would otherwise
+    // show damage with no attack-roll button for the rest of the encounter; keeping
+    // the text lets the attacks panel recover the bonus from it.
+    notes:    String(a.notes == null ? '' : a.notes).slice(0, 400),
+    // A weapon's special trait ("Awkward to aim"), already folded into `bonus`.
+    // Carried so the attack card can explain an unusual-looking number.
+    trait:    String(a.trait == null ? '' : a.trait).slice(0, 120),
+    // "User input damage" trait: the card shows a sword button that opens a box for a
+    // one-off number or dice expression instead of a fixed damage value.
+    userDamage: !!a.userDamage,
+    // Rules the sheet worked out, which a roll made elsewhere (the map tool's attacks panel)
+    // must follow too: the lowest d20 face that crits (20, unless a weapon or a class feature
+    // makes it 18 or 19), and Great Weapon Fighting's "reroll a die showing this or less".
+    critRange: [18, 19].includes(parseInt(a.critRange, 10)) ? parseInt(a.critRange, 10) : 20,
+    reroll:    Math.min(5, Math.max(0, parseInt(a.reroll, 10) || 0)),
+    // How far the attack reaches ("5 ft.", "80/320 ft."). The attack card shows it, and a
+    // ranged attack gets its long-range (disadvantage) button from it.
+    range:        String(a.range == null ? '' : a.range).slice(0, 40),
+    rangeKind:    typeof a.rangeKind === 'string' && /^[a-z]{1,12}$/.test(a.rangeKind) ? a.rangeKind : '',
+    rangeAssumed: !!a.rangeAssumed,
     disabled: !!a.disabled,
     disabledReason: String(a.disabledReason == null ? '' : a.disabledReason).slice(0, 60)
   }));
@@ -4086,6 +5070,9 @@ function sanitizeCombatant(c) {
     hp:       (c.hp === null || c.hp === undefined || c.hp === '') ? null : (parseInt(c.hp, 10) || 0),
     hpMax:    (c.hpMax === null || c.hpMax === undefined || c.hpMax === '') ? null : (parseInt(c.hpMax, 10) || 0),
     isPlayer: !!c.isPlayer,
+    // Armour Class, kept as the printed string ("15", "18 (plate)") the way a group
+    // member's ac is — the initiative row strips the parenthetical for display.
+    ac:       String(c.ac == null ? '' : c.ac).slice(0, 40),
     conditions: sanitizeConditions(c.conditions),
     attacks:  sanitizeAttacks(c.attacks),
     // ── monster group (absent on ordinary combatants) ──
@@ -4103,16 +5090,37 @@ function sanitizeCombatant(c) {
 // polls are a safety net for a tunnel that drops SSE, so they run forever —
 // making the common "nothing changed" case nearly free is what keeps that cheap.
 // Mirrors the ETag/revalidate strategy already used for static images.
-function jsonIfChanged(req, res, payload) {
+//
+// Used by everything a player's tab polls once a second: the combat state, the open town,
+// the open sheet and the atlas (measured 2026-12-22: the town alone was 170 KB a second per
+// map tab). The tag is a fingerprint of the exact answer for THIS asker, so a DM and a
+// player never match each other's.
+//
+// The answer stays "no-store" like every /api/ answer (see the middleware above): nothing of
+// the game is left on a player's disk, and a page that polls names the tag itself. Only an
+// answer that a page re-reads with a plain fetch() passes `browserMayKeep`, so that the
+// browser keeps it and re-checks it for the page.
+function jsonIfChanged(req, res, payload, browserMayKeep) {
   const body = JSON.stringify(payload);
   const tag  = '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 16) + '"';
   res.setHeader('ETag', tag);
-  res.setHeader('Cache-Control', 'no-cache');   // must revalidate, may reuse on 304
-  if (req.headers['if-none-match'] === tag) return res.status(304).end();
+  if (browserMayKeep) res.setHeader('Cache-Control', 'private, no-cache');   // keep it, but ask again each time
+  // The asker may name several tags, and a proxy that compresses the answer on its way out
+  // (the tunnel) marks the tag as weak: W/"…". Either still means "I hold exactly this".
+  const held = String(req.headers['if-none-match'] || '').split(',').map(t => t.trim().replace(/^W\//, ''));
+  if (held.includes(tag)) return res.status(304).end();
   res.type('application/json').send(body);
 }
 
-app.get('/api/combat', (req, res) => { jsonIfChanged(req, res, { state: combatState }); });
+app.get('/api/combat', (req, res) => {
+  // Also backfill here, not just at boot: an encounter that was already in memory when the
+  // server was updated never passes through loadCombatFromDb(), so this is what gets a
+  // running fight its AC shields without the DM having to restart or re-add anyone.
+  if (backfillCombatAc()) persistCombat();
+  // Filtered per requester: the DM gets everything, a player gets the order with
+  // monster AC/HP stripped and hidden-token creatures removed entirely.
+  jsonIfChanged(req, res, { state: combatStateFor(req) }, true);   // the sheet re-reads it with a plain fetch() every second
+});
 
 // Replace the whole combat state (DM only). The client owns ordering/turn logic and
 // posts the resulting state; the server just stores + fans it out.
@@ -4144,6 +5152,7 @@ app.post('/api/combat/combatant/:id', dmOrOwner, (req, res) => {
   if (b.hp !== undefined)         c.hp    = (b.hp === null || b.hp === '') ? null : (parseInt(b.hp, 10) || 0);
   if (b.hpMax !== undefined)      c.hpMax = (b.hpMax === null || b.hpMax === '') ? null : (parseInt(b.hpMax, 10) || 0);
   if (b.name !== undefined)       c.name  = String(b.name || c.name).slice(0, 80);
+  if (b.ac !== undefined)         c.ac    = String(b.ac == null ? '' : b.ac).slice(0, 40);
   // A player rolling Initiative sets their own score → the order is re-sorted here (server
   // side) so everyone sees the same placement. The active combatant stays selected.
   if (b.init !== undefined) {
@@ -4289,7 +5298,11 @@ app.post('/api/tokens', dmOnly, (req, res) => {
   const pool = arr.slice(0, 300).map(sanitizeToken).filter(t => t.id);
   kvSet('token_pool', pool);
   broadcastEverywhere({ type: 'tokenPool', pool });
-  res.json({ ok: true, pool });
+  // Removing a token here is how a throwaway monster's last reference disappears, so
+  // this is the natural moment to collect the sheet it leaves behind. Undeletable
+  // sheets and anything still in combat or on a map are untouched — see sweepThrowaways.
+  const swept = sweepThrowaways(true);   // automatic: spawned copies only
+  res.json({ ok: true, pool: getTokenPool(), swept: swept.sheets.map(s => s.npcId) });
 });
 
 // The source character sheet (npcId) a pool token was made from — permission keys off this.
@@ -4298,10 +5311,149 @@ function tokenSourceNpc(poolId) {
   return t ? slug(t.npcId || '') : '';
 }
 
+//  THROWAWAY MONSTER CLEANUP
+// Spawning "Bandit" fifty times leaves fifty sheets behind, and they used to live in
+// the DB forever. A spawned copy is disposable: it is marked undeletable = 0 when it
+// is created, and once nothing refers to it any more it goes.
+//
+// What NEVER gets swept:
+//   • anything with undeletable = 1 — every player character, every NPC, and every
+//     monster sheet that existed before this feature (the column defaults to 1), plus
+//     any one-off the DM promotes from the sheet;
+//   • anything currently in the initiative tracker, even mid-fight with no token;
+//   • anything with a token instance still placed on any map.
+//
+// Monster TEMPLATES are a separate table and are never touched, so "Wolf" stays
+// available to spawn again no matter how many Wolf 17s come and go.
+
+// Every poolId that has at least one instance placed on some map.
+function placedPoolIds() {
+  const out = new Set();
+  const eat = locPos => {
+    const toks = locPos && locPos['__tokens__'];
+    if (Array.isArray(toks)) toks.forEach(t => { if (t && t.poolId) out.add(String(t.poolId)); });
+  };
+  dbGetAll('SELECT town, loc_pos FROM town_state').forEach(r => eat(safeJson(r.loc_pos, {})));
+  dbGetAll('SELECT town, extra_maps FROM town_content').forEach(r => {
+    const ex = safeJson(r.extra_maps, []);
+    (Array.isArray(ex) ? ex : []).forEach(m => eat(m && m.locPositions));
+  });
+  dbGetAll('SELECT region, locations FROM region_content').forEach(r => eat(safeJson(r.locations, {})));
+  return out;
+}
+
+// Sheets spawned in the last SPAWN_GRACE_MS, protected from the sweep while the DM is
+// still placing them. Dropping a monster from the token picker spawns the sheet FIRST and
+// only creates the map instance when the DM clicks a hex — and saving the new pool token
+// in between is itself a POST /api/tokens, which runs a sweep. Without this grace period
+// that sweep sees a sheet with no placed instance and deletes the creature out from under
+// the placement that is still in progress (this is what "adding the wagon token failed"
+// was: the spawn succeeded, then the very request meant to save its token threw both away).
+const SPAWN_GRACE_MS = 5 * 60 * 1000;
+const recentSpawns = new Map();   // npcId -> Date.now() of the spawn
+function markRecentSpawn(npcId) {
+  const id = slug(npcId || '');
+  if (!id) return;
+  recentSpawns.set(id, Date.now());
+  // Opportunistic prune so a long session can't grow this without bound.
+  if (recentSpawns.size > 500) {
+    const cutoff = Date.now() - SPAWN_GRACE_MS;
+    recentSpawns.forEach((t, k) => { if (t < cutoff) recentSpawns.delete(k); });
+  }
+}
+function isRecentSpawn(npcId) {
+  const t = recentSpawns.get(slug(npcId || ''));
+  return t !== undefined && (Date.now() - t) < SPAWN_GRACE_MS;
+}
+
+// Returns { sheets:[npcId], tokens:[poolId] } — what a sweep would remove.
+// `auto` = the AUTOMATIC sweep, run when the token pool is saved. It collects spawned
+// copies only: a throwaway the DM made or marked BY HAND (see manualThrowaways) may be
+// an NPC with no token at all, in the middle of a scene, so it is never taken behind
+// the DM's back — it waits for "Clear unused" in the NPC tool, which sweeps everything.
+function findSweepable(auto) {
+  const placed   = placedPoolIds();
+  const pool     = getTokenPool();
+  const inCombat = new Set((combatState.combatants || []).map(c => slug(c.npcId || '')).filter(Boolean));
+  // A sheet is protected by a token only when that token is actually ON a map.
+  // An unplaced pool entry is part of the same throwaway and goes with it.
+  const protectedByToken = new Set(
+    pool.filter(t => placed.has(String(t.id))).map(t => slug(t.npcId || '')).filter(Boolean)
+  );
+
+  const assigned = assignedNpcIds();
+  const manual   = auto ? new Set(manualThrowaways()) : null;
+  const sheets = dbGetAll('SELECT npc_id, name, type, undeletable, in_party FROM npc_sheets')
+    .filter(r => !(r.undeletable === undefined || r.undeletable === null ? 1 : r.undeletable))
+    .filter(r => !r.in_party && !assigned.has(slug(r.npc_id)))   // never a player's sheet
+    .filter(r => !manual || !manual.has(slug(r.npc_id)))
+    .filter(r => !inCombat.has(slug(r.npc_id)))
+    .filter(r => !isRecentSpawn(r.npc_id))
+    .filter(r => !protectedByToken.has(slug(r.npc_id)));
+
+  const doomed = new Set(sheets.map(r => slug(r.npc_id)));
+  // Their unplaced pool tokens go too — a token pointing at a deleted sheet is debris.
+  const tokens = pool.filter(t => !placed.has(String(t.id)) && doomed.has(slug(t.npcId || '')));
+  return {
+    sheets: sheets.map(r => ({ npcId: r.npc_id, name: r.name, type: r.type })),
+    tokens: tokens.map(t => ({ id: t.id, name: t.name, npcId: t.npcId })),
+  };
+}
+
+function sweepThrowaways(auto) {
+  const plan = findSweepable(auto);
+  if (!plan.sheets.length && !plan.tokens.length) return plan;
+  plan.sheets.forEach(s => {
+    // Same teardown as DELETE /api/npc-sheet/:id — drop the sheet's own portrait and
+    // note attachments too, or the sweep would leave orphaned files on disk.
+    // deleteFile refuses anything under npcs/monsters/ (isProtectedArt), so shared
+    // monster art survives even though a spawned sheet points straight at it.
+    const sheet = loadNpcSheet(s.npcId);
+    deleteFile(sheet && sheet.image, IMAGES_DIR, 'npcimg_');
+    (Array.isArray(sheet && sheet.notes) ? sheet.notes : [])
+      .forEach(n => deleteFile(n.attachment && n.attachment.url, ATTACH_DIR, 'att_'));
+    dbWrite('DELETE FROM npc_sheets WHERE npc_id = ?', [s.npcId]);
+    broadcastNpc({ type: 'sheetDeleted', npcId: s.npcId });
+  });
+  if (plan.tokens.length) {
+    const gone = new Set(plan.tokens.map(t => t.id));
+    const pool = getTokenPool().filter(t => !gone.has(t.id));
+    kvSet('token_pool', pool);
+    broadcastEverywhere({ type: 'tokenPool', pool });
+  }
+  flush();
+  return plan;
+}
+
+// Preview: what would go, without touching anything.
+app.get('/api/cleanup/monsters', dmOnly, (req, res) => res.json(findSweepable()));
+// Run it.
+app.post('/api/cleanup/monsters', dmOnly, (req, res) => res.json({ ok: true, removed: sweepThrowaways() }));
+
 // Move / resize ONE token instance on a specific map. Allowed for the DM, or the player who
 // controls the token's SOURCE CHARACTER SHEET — the same per-character mechanism that already
 // lets a player edit their own sheet (players[].character_id via canEditCharacter). Body:
 // { town, mapIndex, poolId, q, r, sizeHexes }. Broadcasts.
+// A token's carried light, cleaned before it is stored. Everything here arrives
+// from a browser, and `custom` ends up in a style attribute on every client — so
+// the colour is VALIDATED against a strict pattern and replaced when it does not
+// match, rather than escaped. Same rule as sanitizeEffect() uses for its colour.
+//
+// Returns null for "no light", which is how a light is put out.
+function sanitizeTokenLight(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const COLORS = ['fire', 'white', 'custom'];
+  const rawCol = String(raw.custom || '#ffb347');
+  return {
+    radius:    Math.max(1, Math.min(40, parseInt(raw.radius, 10) || 4)),
+    intensity: Math.max(0.1, Math.min(1, Number(raw.intensity) || 0.8)),
+    color:     COLORS.includes(String(raw.color)) ? String(raw.color) : 'fire',
+    custom:    /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(rawCol) ? rawCol : '#ffb347',
+    label:     String(raw.label || '').slice(0, 40),
+    on:        raw.on !== false
+  };
+}
+
 app.post('/api/tokens/move', dmOrPlayer, (req, res) => {
   const b = req.body || {};
   const town     = slug(b.town || '');
@@ -4336,16 +5488,40 @@ app.post('/api/tokens/move', dmOrPlayer, (req, res) => {
   // it, and it is left untouched by a plain move so dragging a hidden token does
   // not silently reveal it.
   const hidden = (b.hidden === undefined) ? undefined : !!b.hidden;
+
+  // A light CARRIED BY THE TOKEN. Sent by the map tool whenever the token's light
+  // is created, edited or put out — without this a plain move would drop it, and a
+  // player recolouring their own lantern would watch the change vanish on reload.
+  //
+  // `null` is a real value here (put the light out), so absent and null must be
+  // told apart: `undefined` means "this request is not about the light".
+  //  `group` is the token-group number, likewise carried through.
+  let light;
+  if (b.light !== undefined) {
+    light = sanitizeTokenLight(b.light);
+  }
+  const group = (b.group === undefined) ? undefined
+              : Math.max(0, Math.min(99, parseInt(b.group, 10) || 0));
+
   if (!inst) { inst = { poolId, q, r, sizeHexes: sizeHexes || 1 }; tokens.push(inst); }
   else { inst.q = q; inst.r = r; if (sizeHexes !== undefined) inst.sizeHexes = sizeHexes; }
   if (hidden !== undefined) {
     if (!isDM(req)) return res.status(403).json({ error: 'only the DM can hide a token' });
     inst.hidden = hidden;
   }
+  if (light !== undefined) {
+    if (light) inst.light = light; else delete inst.light;
+  }
+  if (group !== undefined) {
+    // Grouping is map organisation, like hiding — the DM's call.
+    if (!isDM(req)) return res.status(403).json({ error: 'only the DM can group tokens' });
+    if (group > 0) inst.group = group; else delete inst.group;
+  }
   saver();
 
   // Broadcast a lightweight move event to every tool watching this town.
-  broadcastEverywhere({ type: 'tokenMove', town, mapIndex, poolId, q, r, sizeHexes: inst.sizeHexes, hidden: !!inst.hidden });
+  broadcastEverywhere({ type: 'tokenMove', town, mapIndex, poolId, q, r, sizeHexes: inst.sizeHexes,
+                        hidden: !!inst.hidden, light: inst.light || null, group: inst.group || 0 });
   res.json({ ok: true });
 });
 
@@ -4361,8 +5537,10 @@ app.post('/api/tokens/move', dmOrPlayer, (req, res) => {
 //
 // DM only: these are the DM's battlefield annotations. Players see them via SSE.
 function sanitizeEffect(e) {
-  const KINDS  = ['cone', 'line', 'cells'];
-  const STYLES = ['fire', 'poison', 'acid', 'darkness', 'magic', 'water', 'custom'];
+  const KINDS  = ['cone', 'line', 'circle', 'cells'];
+  // 'explosion' is a fire that ARRIVES with a shockwave — the blast is client-side
+  // animation only, so what persists is an ordinary burning circle.
+  const STYLES = ['fire', 'poison', 'acid', 'darkness', 'magic', 'water', 'explosion', 'custom'];
   const kind  = KINDS.includes(String(e.kind)) ? String(e.kind) : 'cone';
   const style = STYLES.includes(String(e.style)) ? String(e.style) : 'fire';
   // A custom effect carries its own colour. #rgb or #rrggbb only — this string is
@@ -4386,6 +5564,10 @@ function sanitizeEffect(e) {
   };
   // 'cells' carries an explicit painted list; cap it so one effect can't bloat the row.
   if (kind === 'cells') out.cells = (Array.isArray(e.cells) ? e.cells : []).slice(0, 400).map(cell);
+  // A circle stores its radius in hex steps rather than a cell list — the client
+  // regrows the burst from it, so the shape survives a grid rescale. 0 is valid
+  // (a single cell), so this must not fall back to a truthy default.
+  if (kind === 'circle') out.radius = Math.max(0, Math.min(20, parseInt(e.radius, 10) || 0));
   return out;
 }
 
@@ -4404,19 +5586,27 @@ function mapLocPositions(town, mapIndex) {
   return { locPos: em.locPositions, save: () => saveTownContent(town, content) };
 }
 
+// The map a /api/map-* request is about: { b, town, mapIndex, target }. When the request
+// names no town, or a map that does not exist, it answers 400 / 404 itself and returns null.
+function mapOfRequest(req, res) {
+  const b = req.body || {};
+  const town     = slug(b.town || '');
+  const mapIndex = parseInt(b.mapIndex, 10) || 0;
+  if (!town) { res.status(400).json({ error: 'town required' }); return null; }
+  const target = mapLocPositions(town, mapIndex);
+  if (!target) { res.status(404).json({ error: 'no such map' }); return null; }
+  return { b, town, mapIndex, target };
+}
+
 // Replace the whole effect list for one map. The client owns add/edit/remove and
 // posts the result, matching how the token pool is saved.
 // Players may draw effects too: marking a fireball or a wall of water is part of
 // describing your own turn, and the DM can clear anything with Clear all. Walls,
 // lights and tokens stay DM-only — those are map construction, not annotation.
 app.post('/api/map-effects', dmOrPlayer, (req, res) => {
-  const b = req.body || {};
-  const town     = slug(b.town || '');
-  const mapIndex = parseInt(b.mapIndex, 10) || 0;
-  if (!town) return res.status(400).json({ error: 'town required' });
-
-  const target = mapLocPositions(town, mapIndex);
-  if (!target) return res.status(404).json({ error: 'no such map' });
+  const m = mapOfRequest(req, res);
+  if (!m) return;
+  const { b, town, mapIndex, target } = m;
 
   const effects = (Array.isArray(b.effects) ? b.effects : [])
     .slice(0, 60).map(sanitizeEffect).filter(e => e.id);
@@ -4481,7 +5671,39 @@ function sanitizeWalls(w) {
     seen.add(key);
     links.push([Math.min(a, b), Math.max(a, b)]);
   });
-  return { points, links };
+
+  // OPENINGS — a door, window or archway breaking a wall.
+  //
+  // An opening owns TWO existing points (its edges) that are deliberately NOT
+  // linked to each other; each is linked onward to the rest of the wall. So the
+  // gap between them is simply a missing link, and every sight-line test already
+  // treats it as open with no special case.
+  //
+  // When the opening is CLOSED the client adds that missing segment back, which
+  // is the whole of "closed acts like a wall".
+  const openIds = new Set();
+  const openings = (Array.isArray(w && w.openings) ? w.openings : []).slice(0, 200)
+    .map(o => {
+      const a = parseInt(o && o.a, 10), b = parseInt(o && o.b, 10);
+      if (!valid.has(a) || !valid.has(b) || a === b) return null;
+      const key = Math.min(a, b) + ':' + Math.max(a, b);
+      if (openIds.has(key)) return null;          // one opening per pair
+      openIds.add(key);
+      return {
+        id:     String((o && o.id) || '').slice(0, 60) || ('op' + a + '_' + b),
+        a: Math.min(a, b), b: Math.max(a, b),
+        width:  Math.max(1, Math.min(20, parseInt(o && o.width, 10) || 1)),
+        // closed blocks sight; open does not. Absent means OPEN, so an opening
+        // is a gap until someone shuts it.
+        closed: !!(o && o.closed),
+        // Hidden hides the DOOR SYMBOL from players only — the gap itself still
+        // behaves normally, so a hidden open door is an ordinary gap to them.
+        hidden: !!(o && o.hidden),
+        label:  String((o && o.label) || '').slice(0, 40)
+      };
+    }).filter(Boolean);
+
+  return { points, links, openings };
 }
 
 function sanitizeLight(l) {
@@ -4497,18 +5719,27 @@ function sanitizeLight(l) {
     radius:    Math.max(1, Math.min(40, parseInt(l && l.radius, 10) || 4)),
     intensity: Math.max(0.1, Math.min(1, parseFloat(l && l.intensity) || 0.8)),
     color, custom,
-    label:     String((l && l.label) || '').slice(0, 40)
+    // A light can be switched OFF without being deleted — a doused torch that
+    // will be relit. Absent means on, so every light saved before this existed
+    // keeps working.
+    on:        (l && l.on === false) ? false : true,
+    label:     String((l && l.label) || '').slice(0, 40),
+    // Who owns this light. '' = the DM's own. A player's light carries their pid,
+    // which is what lets them move and edit it while leaving everyone else's alone.
+    ownerPid:  String((l && l.ownerPid) || '').slice(0, 40)
   };
 }
 
+// A player may create at most this many lights per map. The DM is unlimited.
+// Keeps one player from filling a map with lamps (each light is a full
+// line-of-sight pass per lit cell, so the cost is real, not just visual clutter).
+const PLAYER_LIGHT_LIMIT = 10;
+
 // Replace this map's wall graph. The client owns add/remove and posts the result.
 app.post('/api/map-walls', dmOnly, (req, res) => {
-  const b = req.body || {};
-  const town     = slug(b.town || '');
-  const mapIndex = parseInt(b.mapIndex, 10) || 0;
-  if (!town) return res.status(400).json({ error: 'town required' });
-  const target = mapLocPositions(town, mapIndex);
-  if (!target) return res.status(404).json({ error: 'no such map' });
+  const m = mapOfRequest(req, res);
+  if (!m) return;
+  const { b, town, mapIndex, target } = m;
 
   const walls = sanitizeWalls(b.walls);
   target.locPos['__walls__'] = walls;
@@ -4520,12 +5751,9 @@ app.post('/api/map-walls', dmOnly, (req, res) => {
 // Day / night for one map. Stored beside the walls and lights it affects, so a
 // map remembers whether it is fought in daylight or in the dark.
 app.post('/api/map-night', dmOnly, (req, res) => {
-  const b = req.body || {};
-  const town     = slug(b.town || '');
-  const mapIndex = parseInt(b.mapIndex, 10) || 0;
-  if (!town) return res.status(400).json({ error: 'town required' });
-  const target = mapLocPositions(town, mapIndex);
-  if (!target) return res.status(404).json({ error: 'no such map' });
+  const m = mapOfRequest(req, res);
+  if (!m) return;
+  const { b, town, mapIndex, target } = m;
 
   const night = !!b.night;
   target.locPos['__night__'] = night;
@@ -4535,16 +5763,40 @@ app.post('/api/map-night', dmOnly, (req, res) => {
 });
 
 // Replace this map's light sources.
-app.post('/api/map-lights', dmOnly, (req, res) => {
-  const b = req.body || {};
-  const town     = slug(b.town || '');
-  const mapIndex = parseInt(b.mapIndex, 10) || 0;
-  if (!town) return res.status(400).json({ error: 'town required' });
-  const target = mapLocPositions(town, mapIndex);
-  if (!target) return res.status(404).json({ error: 'no such map' });
+// Replace this map's light list. The DM owns every light and may post the whole
+// list. A PLAYER may post too, but the server rebuilds the result so they can only
+// ever change their OWN lights: everyone else's are taken from what is already
+// stored and the player's copy of them is discarded. That means a stale or hostile
+// client cannot move, edit, relabel, extinguish or delete another player's light —
+// or the DM's — no matter what it sends.
+app.post('/api/map-lights', dmOrPlayer, (req, res) => {
+  const m = mapOfRequest(req, res);
+  if (!m) return;
+  const { b, town, mapIndex, target } = m;
 
-  const lights = (Array.isArray(b.lights) ? b.lights : [])
+  const incoming = (Array.isArray(b.lights) ? b.lights : [])
     .slice(0, 120).map(sanitizeLight).filter(l => l.id);
+
+  let lights;
+  if (isDM(req)) {
+    // The DM edits everything, including players' lights (they are props on the
+    // DM's map). ownerPid is preserved by sanitizeLight, so a player keeps control
+    // of their light after the DM nudges it.
+    lights = incoming;
+  } else {
+    const me = currentPlayer(req);
+    if (!me) return res.status(403).json({ error: 'forbidden' });
+    const existing = Array.isArray(target.locPos['__lights__']) ? target.locPos['__lights__'] : [];
+    const others = existing.map(sanitizeLight).filter(l => l.id && l.ownerPid !== me.pid);
+    // Anything the player sends is stamped as theirs, whatever ownerPid it claims.
+    const mine = incoming.filter(l => {
+      const prev = existing.find(x => x && x.id === l.id);
+      // An id that already exists and is NOT theirs cannot be hijacked.
+      return !prev || prev.ownerPid === me.pid;
+    }).map(l => ({ ...l, ownerPid: me.pid })).slice(0, PLAYER_LIGHT_LIMIT);
+    lights = others.concat(mine);
+  }
+
   target.locPos['__lights__'] = lights;
   target.save();
   broadcastEverywhere({ type: 'mapLights', town, mapIndex, lights });
@@ -4552,18 +5804,37 @@ app.post('/api/map-lights', dmOnly, (req, res) => {
 });
 
 
+// Give a player control of this character. A player may hold SEVERAL sheets, so
+// this ADDS to their list rather than replacing it. One sheet still belongs to one
+// player, though: it is removed from anyone else who had it, so two people can never
+// both control the same character.
 app.post('/api/npc-sheet/:id/assign', dmOnly, (req, res) => {
   const npcId = slug(req.params.id);
   const pid   = String((req.body && req.body.pid) || '');
   const p     = getPlayer(pid);
   if (!p) return res.status(404).json({ error: 'no such player' });
   listPlayers().forEach(o => {
-    if (slug(o.character_id || '') === npcId && o.pid !== pid) db.run('UPDATE players SET character_id = ? WHERE pid = ?', ['', o.pid]);
+    if (o.pid === pid) return;
+    const ids = charIdList(o.character_id);
+    if (!ids.includes(npcId)) return;
+    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?',
+           [charIdsToColumn(ids.filter(x => x !== npcId)), o.pid]);
   });
-  db.run('UPDATE players SET character_id = ? WHERE pid = ?', [npcId, pid]);
-  // A controlled character must be a party member so the player can see/open it.
-  const sheet = loadNpcSheet(npcId);
-  if (sheet && !sheet.inParty) saveNpcSheet(npcId, { ...sheet, inParty: true });
+  const own = playerCharIds(p);
+  if (!own.includes(npcId)) own.push(npcId);
+  dbWrite('UPDATE players SET character_id = ? WHERE pid = ?', [charIdsToColumn(own), pid]);
+  // NOTE: inParty is deliberately NOT set here.
+  //
+  // It used to be, on the reasoning that "a controlled character must be a party
+  // member so the player can see/open it". That conflated two different things:
+  //   inParty = the WHOLE TABLE may see this sheet (it is a party member);
+  //   assigned = THIS player controls it.
+  // Handing someone a familiar, an NPC ally or a monster then announced that
+  // creature to every other player's sheet list. Control alone now grants access —
+  // /api/npc-sheets and /api/npc-sheet/:id both admit a sheet the requester is
+  // assigned to, whatever inParty says — so a private companion stays private.
+  // A player character still shows to the party because the DM marks it inParty,
+  // which is what that flag has always meant.
   flush();
   broadcastNpc({ type: 'assignmentUpdate', npcId });
   res.json({ ok: true });
@@ -4572,8 +5843,12 @@ app.post('/api/npc-sheet/:id/assign', dmOnly, (req, res) => {
 // Remove any player's assignment to this character. DM only.
 app.post('/api/npc-sheet/:id/unassign', dmOnly, (req, res) => {
   const npcId = slug(req.params.id);
+  // Drop just THIS character from whoever holds it; their other sheets stay.
   listPlayers().forEach(o => {
-    if (slug(o.character_id || '') === npcId) db.run('UPDATE players SET character_id = ? WHERE pid = ?', ['', o.pid]);
+    const ids = charIdList(o.character_id);
+    if (!ids.includes(npcId)) return;
+    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?',
+           [charIdsToColumn(ids.filter(x => x !== npcId)), o.pid]);
   });
   flush();
   broadcastNpc({ type: 'assignmentUpdate', npcId });
@@ -4586,7 +5861,10 @@ function publicPlayer(p) {
   return {
     pid: p.pid, name: p.name,
     discordChannel: p.discord_channel, discordTarget: p.discord_target,
-    characterId: p.character_id,
+    // characterId is the FIRST linked sheet — what their invite link opens, and what
+    // every existing reader of this field expects. characterIds is the whole list.
+    characterId: playerCharIds(p)[0] || '',
+    characterIds: playerCharIds(p),
     lastSeen: p.last_seen, created: p.created,
     online: (onlinePlayers.get(p.pid) || 0) > 0,
     link: buildPlayerLink(p.token),        // characters (NPC tool)
@@ -4609,7 +5887,7 @@ app.get('/api/players', dmOnly, (req, res) => {
 app.post('/api/players', dmOnly, (req, res) => {
   const name = String((req.body && req.body.name) || '').trim() || 'Player';
   const pid = newId('p'), token = crypto.randomBytes(16).toString('hex');
-  db.run('INSERT INTO players (pid,name,token,discord_target,character_id,last_seen,created) VALUES (?,?,?,?,?,0,?)',
+  dbWrite('INSERT INTO players (pid,name,token,discord_target,character_id,last_seen,created) VALUES (?,?,?,?,?,0,?)',
     [pid, name, token, '', '', Date.now()]);
   flush();
   res.json({ ok: true, player: publicPlayer(getPlayer(pid)) });
@@ -4633,8 +5911,12 @@ app.post('/api/players/send-links', dmOnly, (req, res) => {
     const mention = p.discord_target ? `<@${p.discord_target}> ` : '';
     // Characters link points at the player's OWN character (via &npc); if they have none
     // assigned, still send the map link and a note rather than a bare NPC-tool link.
-    const charLine = p.character_id
-      ? `\n\nyour character:\n${buildPlayerLink(p.token, p.character_id)}`
+    // A player may hold several sheets, so each one gets its own line and can be
+    // opened directly rather than having to be hunted for inside the tool.
+    const charIds = playerCharIds(p);
+    const charLine = charIds.length
+      ? `\n\nyour character${charIds.length > 1 ? 's' : ''}:\n` +
+        charIds.map(id => buildPlayerLink(p.token, id)).join('\n')
       : `\n\n(no character assigned to you yet — ask the DM)`;
     discordOutbox.push({
       id: Date.now() + '-' + (++_dcSeq),
@@ -4652,8 +5934,17 @@ app.post('/api/players/:pid', dmOnly, (req, res) => {
   const p = getPlayer(req.params.pid);
   if (!p) return res.status(404).json({ error: 'no such player' });
   const b = req.body || {};
-  const map = { name: 'name', discordChannel: 'discord_channel', discordTarget: 'discord_target', characterId: 'character_id' };
-  Object.keys(map).forEach(k => { if (b[k] !== undefined) db.run(`UPDATE players SET ${map[k]} = ? WHERE pid = ?`, [String(b[k]), p.pid]); });
+  const map = { name: 'name', discordChannel: 'discord_channel', discordTarget: 'discord_target' };
+  Object.keys(map).forEach(k => { if (b[k] !== undefined) dbWrite(`UPDATE players SET ${map[k]} = ? WHERE pid = ?`, [String(b[k]), p.pid]); });
+  // A player's characters can be set as an array (characterIds) or as the older
+  // single value / comma string (characterId). Both go through charIdsToColumn, so
+  // whatever arrives is normalised, de-duplicated and slugged before it is stored.
+  const rawIds = (b.characterIds !== undefined) ? b.characterIds
+               : (b.characterId  !== undefined) ? b.characterId : undefined;
+  if (rawIds !== undefined) {
+    const ids = charIdsToColumn(Array.isArray(rawIds) ? rawIds.map(String) : [String(rawIds)]);
+    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?', [ids, p.pid]);
+  }
   flush();
   res.json({ ok: true, player: publicPlayer(getPlayer(p.pid)) });
 });
@@ -4662,13 +5953,13 @@ app.post('/api/players/:pid', dmOnly, (req, res) => {
 app.post('/api/players/:pid/regen', dmOnly, (req, res) => {
   const p = getPlayer(req.params.pid);
   if (!p) return res.status(404).json({ error: 'no such player' });
-  db.run('UPDATE players SET token = ? WHERE pid = ?', [crypto.randomBytes(16).toString('hex'), p.pid]);
+  dbWrite('UPDATE players SET token = ? WHERE pid = ?', [crypto.randomBytes(16).toString('hex'), p.pid]);
   flush();
   res.json({ ok: true, player: publicPlayer(getPlayer(p.pid)) });
 });
 
 app.delete('/api/players/:pid', dmOnly, (req, res) => {
-  db.run('DELETE FROM players WHERE pid = ?', [req.params.pid]);
+  dbWrite('DELETE FROM players WHERE pid = ?', [req.params.pid]);
   flush();
   res.json({ ok: true });
 });
@@ -4701,7 +5992,9 @@ app.post('/api/discord/ack', (req, res) => {
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = err.status || err.statusCode || 500;
-  if (status === 413) return res.status(413).json({ error: 'Request too large (max 32 MB).' });
+  // The wire limit is 150 MB, but what a user recognises is the FILE they picked,
+  // and base64 makes that ~4/3 larger — so the message quotes the file-size cap.
+  if (status === 413) return res.status(413).json({ error: 'Request too large (attachments are capped at 100 MB).' });
   if (err.type === 'entity.parse.failed' || err instanceof SyntaxError) {
     return res.status(400).json({ error: 'Malformed request body.' });
   }

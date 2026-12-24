@@ -38,7 +38,7 @@
       <!-- Combats: its own button beside the player bar, not part of it. Opens the
            map tool on the combats town, which holds every combat map. -->
       <button type="button" class="btn btn-gold" id="btn-combats"
-              title="Open the combat maps in the map tool">⚔ Combats</button>
+              title="Open the combat maps in the map tool">⚔ Combat</button>
 
       <!-- MAP TOOLS DROPDOWN — collects every map-editing control -->
       <div class="maptools-wrap" id="maptools-wrap">
@@ -287,7 +287,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     npcTool2.addEventListener('click', () => openDmTool('/npcs/npc_tool.html'));
     const creationBtn = document.getElementById('btn-creation');
     creationBtn.style.display = '';
-    creationBtn.addEventListener('click', () => openDmTool('/creation.html'));
+    creationBtn.addEventListener('click', () => openDmTool('/db_edit_tool.html'));
     document.getElementById('btn-edit').style.display           = '';
     document.getElementById('add-dropdown-wrap').style.display  = '';
     document.getElementById('hexgrid-wrap').style.display       = '';
@@ -1364,7 +1364,7 @@ function renderPlayerRoster() {
   const status = document.getElementById('plkStatus');
   const statusParts = [
     _plkMeta.hasTunnel ? '<span class="ok">✓ Tunnel active — links are publicly reachable.</span>'
-                       : '<span class="warn">⚠ No tunnel yet — links use localhost and won\'t work for remote players.</span>',
+                       : '<span class="warn">⚠ No tunnel yet — links use localhost and won\'t work for remote players. Press T in the server window.</span>',
     _plkMeta.discordConfigured ? '<span class="ok">✓ Discord bot secret configured.</span>'
                                : '<span class="warn">⚠ Discord not configured — set DISCORD_BOT_SECRET in specificUser.js to enable sending.</span>'
   ];
@@ -1376,9 +1376,21 @@ function renderPlayerRoster() {
   }
   status.innerHTML = statusParts.join('<br>');
 
-  const opts = ['<option value="">— none —</option>']
-    .concat(_plkSheets.map(s => `<option value="${_plkEscAttr(s.npcId)}">${_plkEscAttr(s.name || s.npcId)}</option>`))
-    .join('');
+  // A player may control SEVERAL sheets. The cell shows ONLY the sheets they are
+  // actually linked to, as removable chips, plus one "+ add" picker.
+  //
+  // It was briefly a <select multiple size="4">, which listed every sheet in the
+  // game in EVERY player's row — a wall of characters they had nothing to do with,
+  // with the two or three that mattered highlighted somewhere inside it. Unreadable
+  // at 47 sheets, and it got worse with each new one.
+  // Adding one is a SEARCH, not a list to scroll: at 47 sheets (and growing) picking
+  // "Mira" out of a dropdown means hunting, while typing "mir" is instant. Nothing is
+  // listed until something is typed, so the row stays quiet.
+  // npcId -> display name, for labelling the chips.
+  const nameOf = id => {
+    const s = _plkSheets.find(x => x.npcId === id);
+    return s ? (s.name || s.npcId) : id;
+  };
 
   const rows = document.getElementById('plkRows');
   rows.innerHTML = '';
@@ -1389,21 +1401,115 @@ function renderPlayerRoster() {
       <td><input class="plk-name" value="${_plkEscAttr(p.name)}"></td>
       <td><input class="plk-chan" value="${_plkEscAttr(p.discordChannel)}" placeholder="Channel ID (link goes here)"></td>
       <td><input class="plk-dc" value="${_plkEscAttr(p.discordTarget)}" placeholder="Discord user ID"></td>
-      <td><select class="plk-char">${opts}</select></td>
+      <td><div class="plk-chars"><span class="plk-chips"></span><div class="plk-find"><input class="plk-search" type="text" placeholder="+ add — search…" autocomplete="off"><div class="plk-results"></div></div></div></td>
       <td style="white-space:nowrap"><button type="button" class="plk-mini plk-copy-char" title="Copy the character (NPC tool) link">character</button> <button type="button" class="plk-mini plk-copy-map" title="Copy the maps (atlas) link">map</button></td>
       <td style="white-space:nowrap"><button type="button" class="plk-mini plk-regen" title="New link (revoke old)">↻</button> <button type="button" class="plk-mini danger plk-del" title="Remove">✕</button></td>`;
-    tr.querySelector('.plk-char').value = p.characterId || '';
+    // One chip per linked sheet, each with an ✕ that unlinks just that one. Only
+    // the sheets this player actually holds appear here.
+    const _ids = Array.isArray(p.characterIds) ? p.characterIds : (p.characterId ? [p.characterId] : []);
+    const chips = tr.querySelector('.plk-chips');
+    const paintChips = ids => {
+      chips.innerHTML = '';
+      if (!ids.length) {
+        const none = document.createElement('span');
+        none.className = 'plk-none';
+        none.textContent = 'none';
+        chips.appendChild(none);
+        return;
+      }
+      ids.forEach(id => {
+        const chip = document.createElement('span');
+        chip.className = 'plk-chip';
+        const label = document.createElement('span');
+        label.textContent = nameOf(id);
+        const x = document.createElement('button');
+        x.type = 'button'; x.className = 'plk-chip-x'; x.textContent = '×';
+        x.title = 'Unlink ' + nameOf(id);
+        x.addEventListener('click', () => {
+          const next = ids.filter(v => v !== id);
+          updatePlayer(p.pid, { characterIds: next }).then(loadPlayerRoster);
+        });
+        chip.append(label, x);
+        chips.appendChild(chip);
+      });
+    };
+    paintChips(_ids);
+    // Search to add. Results appear only while there is a query, and already-linked
+    // sheets are filtered out — there is no point offering what they already hold.
+    const search  = tr.querySelector('.plk-search');
+    const results = tr.querySelector('.plk-results');
+    const MAX_HITS = 8;
+    const closeResults = () => { results.innerHTML = ''; results.classList.remove('open'); };
+    const runSearch = () => {
+      const q = search.value.trim().toLowerCase();
+      if (!q) { closeResults(); return; }
+      const hits = _plkSheets
+        .filter(s => !_ids.includes(s.npcId))
+        .filter(s => (s.name || s.npcId).toLowerCase().includes(q));
+      results.innerHTML = '';
+      if (!hits.length) {
+        const no = document.createElement('div');
+        no.className = 'plk-result-none';
+        no.textContent = 'no match';
+        results.appendChild(no);
+      } else {
+        hits.slice(0, MAX_HITS).forEach(s => {
+          const hit = document.createElement('button');
+          hit.type = 'button';
+          hit.className = 'plk-result';
+          const nm = document.createElement('span');
+          nm.textContent = s.name || s.npcId;
+          const kind = document.createElement('span');
+          kind.className = 'plk-result-kind';
+          kind.textContent = s.type === 'monster' ? 'monster' : 'character';
+          hit.append(nm, kind);
+          // mousedown, not click: the input's blur would tear the list down first.
+          hit.addEventListener('mousedown', ev => {
+            ev.preventDefault();
+            search.value = '';
+            closeResults();
+            updatePlayer(p.pid, { characterIds: _ids.concat([s.npcId]) }).then(loadPlayerRoster);
+          });
+          results.appendChild(hit);
+        });
+        if (hits.length > MAX_HITS) {
+          const more = document.createElement('div');
+          more.className = 'plk-result-none';
+          more.textContent = '+' + (hits.length - MAX_HITS) + ' more — keep typing';
+          results.appendChild(more);
+        }
+      }
+      results.classList.add('open');
+    };
+    search.addEventListener('input', runSearch);
+    search.addEventListener('focus', runSearch);
+    search.addEventListener('blur', () => setTimeout(closeResults, 120));
+    search.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { search.value = ''; closeResults(); search.blur(); }
+      // Enter takes the first hit, so a full name can be typed without reaching for
+      // the mouse.
+      if (ev.key === 'Enter') {
+        const first = results.querySelector('.plk-result');
+        if (first) { ev.preventDefault(); first.dispatchEvent(new MouseEvent('mousedown')); }
+      }
+    });
     tr.querySelector('.plk-name').addEventListener('change', e => updatePlayer(p.pid, { name: e.target.value }));
     tr.querySelector('.plk-chan').addEventListener('change', e => updatePlayer(p.pid, { discordChannel: e.target.value }));
     tr.querySelector('.plk-dc').addEventListener('change', e => updatePlayer(p.pid, { discordTarget: e.target.value }));
-    tr.querySelector('.plk-char').addEventListener('change', e => updatePlayer(p.pid, { characterId: e.target.value }));
     const _flash = (b) => { const o = b.textContent; b.textContent = '✓ copied'; setTimeout(() => b.textContent = o, 1200); };
-    tr.querySelector('.plk-copy-char').addEventListener('click', e => {
-      navigator.clipboard?.writeText(p.link || ''); _flash(e.currentTarget);
-    });
-    tr.querySelector('.plk-copy-map').addEventListener('click', e => {
-      navigator.clipboard?.writeText(p.mapLink || ''); _flash(e.currentTarget);
-    });
+    // Without a tunnel the server can only build localhost links, which are useless
+    // to a remote player — so don't put one on the clipboard. Say why, and re-read
+    // the roster: if the tunnel URL has come back meanwhile, the next click copies
+    // the real link.
+    const _copyLink = (b, url) => {
+      if (!_plkMeta.hasTunnel) {
+        const o = b.textContent; b.textContent = '⚠ no tunnel'; setTimeout(() => b.textContent = o, 1800);
+        loadPlayerRoster(); return;
+      }
+      navigator.clipboard?.writeText(url || ''); _flash(b);
+    };
+    tr.querySelector('.plk-copy-char').addEventListener('click', e => _copyLink(e.currentTarget, p.link));
+    tr.querySelector('.plk-copy-map').addEventListener('click', e => _copyLink(e.currentTarget, p.mapLink));
     tr.querySelector('.plk-regen').addEventListener('click', async () => {
       if (!confirm('Generate a new link for ' + (p.name || 'this player') + '? Their old link will stop working.')) return;
       await fetch(`/api/players/${p.pid}/regen`, { method: 'POST' }).catch(() => {}); loadPlayerRoster();
@@ -1487,8 +1593,18 @@ function connectAtlasSSE() {
   connectSharedSSE('/api/events/nocropi_atlas', d => {
     // Dice rolls ride this stream → hand to the roll log and STOP (never fall through to
     // reload / visibility handling, which would otherwise refresh the whole atlas).
+    // Wild Magic / roll-log updates and Song of Rest: dice module only, never a reload.
+    if (d.type === 'dr-roll-update') { if (window.DiceRoll) DiceRoll.ingestUpdate(d.entry); return; }
+    if (d.type === 'dr-clear')       { if (window.DiceRoll) DiceRoll.ingestClear(d.clearedAt); return; }
+    if (d.type === 'wm-state')       { if (window.DiceRoll) DiceRoll.ingestWild(d); return; }
+    if (d.type === 'song-of-rest')   return;   // answered on the character sheet
     if (d.type === 'dr-roll') { if (window.DiceRoll) DiceRoll.ingestRemote(d.entry); return; }
+    // A SOURCE FILE changed on disk — the page's own code is stale, so this one
+    // really does need a reload. Rare, and only while someone is editing the tool.
     if (d.type === 'dr-reload') { location.reload(); return; }  // live-reload rides this stream
+    // "Sync players": pull back into step WITHOUT a reload, so an open dice log,
+    // scroll position and anything else the page is holding all survive.
+    if (d.type === 'dr-resync') { atlasResync(true); return; }
     if (d.locPositions !== undefined && d.locPositions !== null && typeof d.locPositions === 'object') {
       applyVisUpdate(d.locPositions);
     }
@@ -1496,25 +1612,55 @@ function connectAtlasSSE() {
 }
 
 // Polling fallback — guards against Cloudflare SSE buffering / dropped connections.
+//
+// 1s: when SSE is the thing that failed, this interval IS the update latency a
+// player sees. When nothing changed the server answers an empty 304 and the tick
+// returns without touching the DOM, so a shorter interval costs one tiny GET per second.
+const ATLAS_POLL_MS = 1000;
+
+// Re-fetch everything and re-apply it, WITHOUT reloading the page.
+//
+// This is what "Sync players" now triggers. It is the poller's apply path with the
+// change-detection removed: a resync is an explicit "you may be out of step", so it
+// applies unconditionally rather than trusting a signature that may itself be the
+// thing that drifted.
+//
+// `force` exists so the poller can share this function: the poller only wants to
+// touch the DOM when something actually changed (it runs every second), while a
+// resync always re-applies.
+//
+// A poll pass asks "only if changed" when it would find nothing anyway: while the page
+// still shows what the last full answer carried, the tag of that answer goes along
+// (If-None-Match) and the server replies 304 with no body. A forced resync sends no tag.
+let _atlasEtag = '', _atlasEtagSig = null;   // tag of the last full answer + the signature worked out from it
+const atlasShownSig = () => JSON.stringify({ lp: locVisibility, ln: LOCATIONS.map(l => l.name), lmd: LOCATION_MAP_DEFAULT });
+async function atlasResync(force) {
+  try {
+    const idle = !force && !!_atlasEtag && _atlasEtagSig === atlasShownSig();
+    const resp = await fetch('/api/region/nocropi', { cache: 'no-store', headers: idle ? { 'If-None-Match': _atlasEtag } : {} });
+    if (!resp.ok) return false;   // 304 = nothing changed
+    const data = await resp.json();
+    const newVis   = data.locPositions || {};
+    const newNames = (data.content?.locations || []).map(l => l.name);
+    const newLmd   = data.content?.locationMapDefault || {};
+    const newSig   = JSON.stringify({ lp: newVis, ln: newNames, lmd: newLmd });
+    _atlasEtag = resp.headers.get('ETag') || ''; _atlasEtagSig = newSig;
+    const changed  = newSig !== atlasShownSig();
+    if (force || changed) {
+      if (data.content) applyRegionContentFromDB(data.content);
+      applyVisUpdate(newVis);
+    }
+    return changed;
+  } catch (_) { return false; }
+}
+
 function startAtlasPolling() {
   if (IS_DM) return;
   const tick = async () => {
-    try {
-      const resp = await fetch('/api/region/nocropi');
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const newVis  = data.locPositions || {};
-      const newNames = (data.content?.locations || []).map(l => l.name);
-      const newLmd   = data.content?.locationMapDefault || {};
-      const oldJson  = JSON.stringify({ lp: locVisibility, ln: LOCATIONS.map(l => l.name), lmd: LOCATION_MAP_DEFAULT });
-      if (JSON.stringify({ lp: newVis, ln: newNames, lmd: newLmd }) !== oldJson) {
-        if (data.content) applyRegionContentFromDB(data.content);
-        applyVisUpdate(newVis);
-      }
-    } catch(_) {}
-    setTimeout(tick, 3000);
+    await atlasResync(false);
+    setTimeout(tick, ATLAS_POLL_MS);
   };
-  setTimeout(tick, 3000);
+  setTimeout(tick, ATLAS_POLL_MS);
 }
 
 // Cross-tab / cross-device sync now happens through the database via SSE
@@ -1600,7 +1746,7 @@ if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k)))
     <div class="plk-body">
       <div class="plk-status" id="plkStatus"></div>
       <table class="plk-table">
-        <thead><tr><th></th><th>Name</th><th>Channel ID</th><th>Discord ID</th><th>Character</th><th>Copy Link</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Name</th><th>Channel ID</th><th>Discord ID</th><th>Controls</th><th>Copy Link</th><th></th></tr></thead>
         <tbody id="plkRows"></tbody>
       </table>
       <button type="button" class="plk-mini" id="plkAdd" style="margin-top:10px">+ Add player</button>
@@ -1614,6 +1760,7 @@ if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k)))
 
 <script src="/yo-convert.js"></script>
 <!-- Shared dice roller + live roll log, so players on the atlas see rolls too. -->
+<script src="/sword-button.js"></script>
 <script src="/dice-roll.js"></script>
 <script>
 // Wire the static control buttons (converted from inline onclick= handlers). This runs

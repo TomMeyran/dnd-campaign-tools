@@ -3,65 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Adamat — Creation</title>
-<style>
-  :root{
-    --ink:#1a0a00;--ink2:#3d1e00;--ink3:#6b3800;
-    --parchment:#fdf3e7;--parchment2:#f5e2c8;--parchment3:#e8c898;
-    --orange:#c45a00;--orange2:#e06800;--gold:#b8860b;
-    --danger:#a33;
-  }
-  *{box-sizing:border-box}
-  /* Custom arrow; inherited by everything. Clickable elements override
-     with url('/art/link.cur'), pointer. Paths are root-absolute. */
-  html,body{cursor:url('/art/pointer.cur'), default}
-  body{margin:0;background:#1a0a00;color:var(--ink);font-family:'Crimson Pro',Georgia,serif;min-height:100vh}
-  header{background:linear-gradient(180deg,#2a1000,#1a0a00);border-bottom:2px solid var(--orange);padding:10px 18px;display:flex;align-items:center;gap:14px}
-  h1{font-family:'Cinzel',serif;font-size:1.25rem;color:var(--orange2);margin:0;letter-spacing:.05em}
-  .sub{font-size:.8rem;color:var(--ink3)}
-  .wrap{max-width:900px;margin:0 auto;padding:16px}
-  .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
-  .tab{font-family:'Cinzel',serif;font-size:.8rem;padding:6px 14px;background:var(--parchment2);border:1px solid var(--parchment3);border-bottom:none;border-radius:6px 6px 0 0;color:var(--ink2);cursor:url('/art/link.cur'), pointer}
-  .tab.active{background:var(--parchment);color:var(--ink);font-weight:700;box-shadow:0 -2px 0 var(--orange) inset}
-  .panel{background:var(--parchment);border:1px solid var(--parchment3);border-radius:0 6px 6px 6px;padding:16px;min-height:300px}
-  .row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
-  .field{display:flex;flex-direction:column;gap:3px;flex:1;min-width:130px}
-  .field.full{flex-basis:100%}
-  label{font-family:'Cinzel',serif;font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
-  input,select,textarea{font-family:'Crimson Pro',serif;font-size:.9rem;padding:5px 7px;border:1px solid var(--parchment3);border-radius:3px;background:#fffdf8;color:var(--ink);width:100%}
-  textarea{resize:vertical;min-height:52px}
-  .hint{font-size:.68rem;color:var(--ink3);font-style:italic}
-  .btn{font-family:'Cinzel',serif;font-size:.78rem;padding:6px 14px;border-radius:4px;border:1px solid var(--parchment3);background:var(--parchment2);color:var(--ink);cursor:url('/art/link.cur'), pointer}
-  .btn:hover{background:var(--parchment3)}
-  .btn-gold{background:var(--gold);border-color:#8a6508;color:#fff}
-  .btn-gold:hover{background:#a5790a}
-  .btn-danger{background:#e8c4c4;border-color:#c99;color:#7a1a1a}
-  .btn-sm{font-size:.68rem;padding:3px 8px}
-  .actions{display:flex;gap:8px;align-items:center;margin-top:12px;border-top:1px solid var(--parchment3);padding-top:12px}
-  .list-col{margin-top:16px}
-  .list-head{font-family:'Cinzel',serif;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
-  .entry-list{display:flex;flex-wrap:wrap;gap:5px;max-height:200px;overflow:auto;padding:4px;background:var(--parchment2);border-radius:4px}
-  .entry{display:flex;align-items:center;gap:5px;font-size:.78rem;padding:2px 4px 2px 9px;background:#fffdf8;border:1px solid var(--parchment3);border-radius:11px;cursor:url('/art/link.cur'), pointer}
-  .entry:hover{border-color:var(--orange)}
-  .entry.custom{border-left:3px solid var(--gold)}
-  .entry .x{color:var(--danger);font-weight:700;padding:0 3px;border-radius:50%}
-  .entry .x:hover{background:#e8c4c4}
-  .badge{font-size:.58rem;font-family:'Cinzel',serif;text-transform:uppercase;padding:0 5px;border-radius:6px;background:var(--gold);color:#fff}
-  .xr-row{display:flex;gap:8px;align-items:flex-end;margin-bottom:6px}
-  .xr-row .field{margin:0}
-  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:6px;font-size:.85rem;color:#fff;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
-  .toast.show{opacity:1}
-  .toast.ok{background:#2a6a3a}.toast.err{background:#a33}
-  .search{margin-bottom:6px}
-  .warn{background:#fbeecb;border:1px solid var(--gold);color:var(--ink2);font-size:.78rem;padding:6px 10px;border-radius:4px;margin-bottom:10px}
-</style>
+<title>Adamat — DB Edit Tool</title>
+<link rel="stylesheet" href="/db_edit_tool_style.css">
 </head>
 <body>
 <header>
-  <h1>⚒ Creation</h1>
-  <span class="sub">Create &amp; edit custom weapons, spells, classes, feats, and races</span>
+  <h1>⚒ DB Edit Tool</h1>
+  <span class="sub">Forms for custom entries · grids for equipment and raw tables</span>
 </header>
 <div class="wrap">
+  <!-- Two editing styles, one tool. Create = the rich per-record forms;
+       Tables = the spreadsheet grid, which reaches armour, utility items and
+       every raw table the forms have no editor for. -->
+  <div class="mode-bar">
+    <button class="mode-btn active" data-mode="create" onclick="switchMode('create')">Create</button>
+    <button class="mode-btn" data-mode="tables" onclick="switchMode('tables')">Tables</button>
+    <span class="mode-note" id="modeNote">Rich forms for custom entries</span>
+  </div>
+  <div id="createMode">
   <div class="tabs" id="tabs"></div>
   <div class="panel">
     <div class="warn" id="notDm" style="display:none">⚠ This tool is DM-only. Open it from the atlas while in DM view.</div>
@@ -74,6 +33,16 @@
       </div>
       <input class="search" id="entrySearch" placeholder="Filter…">
       <div class="entry-list" id="entryList"></div>
+    </div>
+  </div>
+  </div><!-- /createMode -->
+
+  <div id="tablesMode" style="display:none">
+    <div class="panel">
+      <div class="warn" id="notDm2" style="display:none">⚠ This tool is DM-only. Open it from the atlas while in DM view.</div>
+      <div class="sub-bar" id="subBar"></div>
+      <div class="grid-toolbar" id="gridToolbar"></div>
+      <div class="grid-wrap" id="tableWrap"></div>
     </div>
   </div>
 </div>
@@ -108,7 +77,41 @@ const TYPES = {
       { k:'weight', label:'Weight (lb)', type:'number' },
       { k:'properties', label:'Properties', full:true, placeholder:'finesse, light, thrown (20/60)' },
       { k:'extraRolls', label:'Additional rolls', type:'extraRolls', full:true },
-      { k:'effect', label:'⚡ Magic-item effects (character-sheet modifiers + attached text) — applies when the weapon is magical', type:'effect', full:true },
+      // Special traits. One editor covers every case: pick the field it changes
+      // (attack roll, AC, an ability, a damage immunity…), how it changes it
+      // (add / set / grant / advantage), and by how much. The attached text is the
+      // description shown to the player. Applies whenever the item is worn.
+      { k:'effect', label:'⚡ Special traits — what this item changes on the character sheet, plus the text explaining it', type:'effect', full:true },
+    ],
+  },
+  // Armour and utility items live in the same `equipment` table as weapons and are
+  // saved by the same path. They exist as forms mainly so they can carry special
+  // traits: a cloak granting fire immunity, boots adding to speed. The grid in
+  // Tables mode remains the quicker way to edit their plain columns in bulk.
+  armor: {
+    label: 'Armor', table: 'equipment', catalog: null, reset: null,
+    fields: [
+      { k:'name', label:'Name', full:false },
+      { k:'type', label:'Category', type:'select', opts:['light','medium','heavy','shield','magical'] },
+      { k:'cost', label:'Cost', placeholder:'50 gp' },
+      { k:'ac', label:'AC', type:'number', placeholder:'14' },
+      { k:'strength', label:'Strength requirement', type:'number', placeholder:'13' },
+      { k:'weight', label:'Weight (lb)', type:'number' },
+      { k:'notes', label:'Notes', full:true, placeholder:'Stealth: disadvantage' },
+      { k:'effect', label:'⚡ Special traits — what this item changes on the character sheet, plus the text explaining it', type:'effect', full:true },
+    ],
+  },
+  utility: {
+    label: 'Utility', table: 'equipment', catalog: null, reset: null,
+    fields: [
+      { k:'name', label:'Name', full:false },
+      // 'drink': the sheet gives the item a 🍺 button; its strength is the word in the Notes
+      // (or the text): Watered, Weak, Moderate, Strong, Very strong, Deadly.
+      { k:'type', label:'Category', type:'select', opts:['','magical','drink'] },
+      { k:'cost', label:'Cost', placeholder:'5 gp' },
+      { k:'weight', label:'Weight (lb)', type:'number' },
+      { k:'notes', label:'Notes', full:true, placeholder:'What it is and what it does. A drink: its strength — Watered, Weak, Moderate, Strong, Very strong or Deadly' },
+      { k:'effect', label:'⚡ Special traits — what this item changes on the character sheet, plus the text explaining it', type:'effect', full:true },
     ],
   },
   spells: {
@@ -196,6 +199,7 @@ const TYPES = {
       // other three are name + description only, matching msRepeating in npc_tool.
       { k:'traits',    label:'Traits (passive features, Spellcasting, Innate Spellcasting)', type:'mlist', full:true },
       { k:'actions',   label:'Actions (attacks, breath weapons, Multiattack)', type:'mlist', attack:true, full:true },
+      { k:'bonusActions', label:'Bonus actions', type:'mlist', full:true },
       { k:'reactions', label:'Reactions', type:'mlist', full:true },
       { k:'legendary', label:'Legendary actions', type:'mlist', full:true },
       { k:'legendaryDesc', label:'Legendary actions preamble', type:'textarea', full:true, placeholder:'The creature can take 3 legendary actions…' },
@@ -229,7 +233,68 @@ let editingId = null;      // null = creating new; otherwise editing this row id
 let entries = [];          // catalog entries for the current type
 let rawRows = [];          // raw DB rows (for id + source lookup)
 
+// ── monster art lookup ──────────────────────────────────────────────────────
+// The editor loads its rows through the GENERIC /api/db/table endpoint, which is
+// a plain SELECT * and therefore knows nothing about art. Most templates have no
+// `data.image` at all -- their picture is found by FILENAME at display time -- so
+// reading the row alone made 913 of 950 monsters show "no art" while the app was
+// happily drawing them.
+//
+// This map is the editor's OWN lookup, filled from /api/monster-templates, which
+// already reports the resolved path (stored image first, else the matching file
+// in npcs/monsters/, else null). Fetching it here rather than reaching into the
+// token-rendering code keeps the two independent: the map tool can change how it
+// paints a token without changing what this editor previews.
+//
+// null path = the server found no file, and the preview correctly says "no art".
+let monsterArtByKey = null;        // Map(key -> path|null), or null until loaded
+let _monsterArtPromise = null;     // in-flight fetch, so parallel callers share one
+
+// Same normalisation the server uses to match a name against a filename, so a
+// lookup here lands on the same entry the server resolved.
+function artKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+// Load (once) the resolved art path for every monster template.
+// Failure is non-fatal: the map stays empty and previews fall back to whatever
+// `data.image` holds, which is exactly the old behaviour.
+function loadMonsterArtIndex() {
+  if (monsterArtByKey) return Promise.resolve(monsterArtByKey);
+  if (_monsterArtPromise) return _monsterArtPromise;
+  _monsterArtPromise = api('/api/monster-templates')
+    .then(r => r.json())
+    .then(d => {
+      const m = new Map();
+      (d.templates || []).forEach(t => {
+        // Key on BOTH, because a template's id and its name can disagree — the
+        // server tries the same two keys in the same order when it resolves.
+        if (t.templateId) m.set('id:' + artKey(String(t.templateId).replace(/^(?:srd|book|custom)_/, '')), t.image || null);
+        if (t.name)       m.set('nm:' + artKey(t.name), t.image || null);
+      });
+      monsterArtByKey = m;
+      return m;
+    })
+    .catch(() => { monsterArtByKey = new Map(); return monsterArtByKey; });
+  return _monsterArtPromise;
+}
+
+// The art path for one template, or '' when the server found no file.
+// `stored` (data.image) always wins, exactly as it does server-side.
+function monsterArtPath(stored, name, templateId) {
+  if (stored) return stored;
+  if (!monsterArtByKey) return '';
+  const id = templateId ? monsterArtByKey.get('id:' + artKey(String(templateId).replace(/^(?:srd|book|custom)_/, ''))) : undefined;
+  if (id) return id;
+  const nm = name ? monsterArtByKey.get('nm:' + artKey(name)) : undefined;
+  return nm || '';
+}
+
 function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+// Weapons, armour and utility all live in the `equipment` table as one JSON blob per
+// row, keyed by category. They share the same load / edit / save path — only their
+// promoted columns differ — so every branch that used to test for 'weapons' tests
+// this instead.
+function isEquipType(t) { return t === 'weapons' || t === 'armor' || t === 'utility'; }
 
 // ── Tabs ──
 function buildTabs() {
@@ -264,14 +329,11 @@ function buildForm(values) {
     } else if (f.type === 'extraRolls') {
       input = buildExtraRolls(values[f.k] || []); field.appendChild(input); area.appendChild(field); flush(); return;
     } else if (f.type === 'effect') {
+      // Always visible. This used to be shown only when Category was 'magical', which
+      // is what a magic item IS — but a special trait is something an item HAS, and an
+      // ordinary sling can be awkward to aim or a plain cloak fire-proof. The magical
+      // category still drives the 📜 badge; it no longer gates the editor.
       input = buildEffectEditor(values[f.k] || null); field.appendChild(input);
-      // Magic-item effects are only relevant to magical items — show this field only when
-      // the Category select is 'magical', and toggle it live as the category changes.
-      field.dataset.magicalOnly = '1';
-      const typeSel = document.getElementById('f_type');
-      const sync = () => { field.style.display = (typeSel && typeSel.value === 'magical') ? '' : 'none'; };
-      if (typeSel) typeSel.addEventListener('change', sync);
-      sync();
       area.appendChild(field); flush(); return;
     } else if (f.type === 'traits') {
       input = buildTraits(values[f.k] || []); field.appendChild(input); area.appendChild(field); flush(); return;
@@ -281,7 +343,10 @@ function buildForm(values) {
       input.id = 'f_' + f.k;
       field.appendChild(input); area.appendChild(field); flush(); return;
     } else if (f.type === 'image') {
-      input = buildImagePicker(values[f.k] || '');
+      // The row's identity, so the picker can find art matched by filename when
+      // the row itself stores no image.
+      input = buildImagePicker(values[f.k] || '',
+        { name: values.name, templateId: values._templateId });
       input.id = 'f_' + f.k;
       field.appendChild(input); area.appendChild(field); flush(); return;
     } else {
@@ -304,9 +369,17 @@ function buildForm(values) {
    the template row exists — a brand-new template has no template_id to POST to
    until it has been saved. _collect() returns the CURRENT path so the value
    round-trips even when no new file was chosen. */
-function buildImagePicker(current) {
+// `current` is the STORED data.image (may be empty). `ctx` carries the row's
+// identity so the picker can look up art that is matched by filename instead.
+function buildImagePicker(current, ctx) {
+  ctx = ctx || {};
   const wrap = el('div');
   wrap.style.cssText = 'display:flex;gap:10px;align-items:flex-start';
+  // ONLY the stored path. A filename-matched path must NEVER land here: this is
+  // what saveEntry() writes back into data.image, so putting a matched path in it
+  // would silently give all 913 filename-matched monsters an explicit image the
+  // moment their row was saved for any unrelated reason — pinning each one to a
+  // single file and cancelling the JPEG overlay. Matched art is display-only.
   wrap._path = current || '';
   wrap._pending = null;          // { dataUrl, filename } waiting for a save
 
@@ -319,11 +392,35 @@ function buildImagePicker(current) {
   empty.style.cssText = 'font-size:10px;color:#7a5030;font-style:italic';
   preview.appendChild(img); preview.appendChild(empty);
 
-  const show = (src) => {
-    if (src) { img.src = src; img.style.display = ''; empty.style.display = 'none'; }
-    else { img.removeAttribute('src'); img.style.display = 'none'; empty.style.display = ''; }
+  // Says where the shown picture came from, so "stored on this row" and "found by
+  // filename" are never confused — they behave differently on save and on delete.
+  const origin = el('div', 'hint', '');
+  origin.style.cssText = 'font-size:10px;margin-top:2px';
+
+  const show = (src, matched) => {
+    if (src) {
+      img.src = src; img.style.display = ''; empty.style.display = 'none';
+      origin.textContent = matched
+        ? 'Matched by filename — not stored on this row.'
+        : 'Stored on this row.';
+      origin.style.color = matched ? '#7a6a40' : '#6a7a40';
+    } else {
+      img.removeAttribute('src'); img.style.display = 'none'; empty.style.display = '';
+      origin.textContent = '';
+    }
   };
-  show(wrap._path);
+  show(wrap._path, false);
+
+  // No stored image: ask the index whether a file matches this monster by name.
+  // Only a path the SERVER actually resolved is shown, so the preview appears
+  // when — and only when — a real file exists behind it.
+  if (!wrap._path && (ctx.name || ctx.templateId)) {
+    loadMonsterArtIndex().then(() => {
+      if (wrap._path || wrap._pending) return;      // user picked something meanwhile
+      const found = monsterArtPath('', ctx.name, ctx.templateId);
+      if (found) { wrap._matched = found; show(found, true); }
+    });
+  }
 
   const side = el('div');
   side.style.cssText = 'display:flex;flex-direction:column;gap:5px';
@@ -339,23 +436,42 @@ function buildImagePicker(current) {
     const r = new FileReader();
     r.onload = () => {
       wrap._pending = { dataUrl: r.result, filename: f.name };
-      show(r.result);                       // instant preview, saved on Save
+      show(r.result, false);                // instant preview, saved on Save
       toast('Portrait ready — press Save to apply');
     };
     r.readAsDataURL(f);
   });
   rm.addEventListener('click', () => {
+    // Remove clears the STORED image only. When the picture on show was matched
+    // by filename there is nothing on the row to clear, and deleting the file is
+    // not this button's job — so say so instead of pretending to act. Otherwise
+    // the preview would blank, the row would save unchanged, and the art would
+    // reappear on reload looking like a bug.
+    if (!wrap._path && !wrap._pending && wrap._matched) {
+      toast('That art is matched from npcs/monsters/ by filename — rename or move the file to change it');
+      return;
+    }
     wrap._pending = null; wrap._path = ''; wrap._removed = true;
-    show(''); toast('Portrait cleared — press Save to apply');
+    // Fall back to matched art if a file still answers to this name; the row will
+    // have no stored image, which is exactly what the preview should then show.
+    const back = wrap._matched || '';
+    show(back, !!back);
+    toast(back ? 'Stored portrait cleared — the filename match will be used'
+               : 'Portrait cleared — press Save to apply');
   });
 
   side.appendChild(up); side.appendChild(rm); side.appendChild(hint); side.appendChild(file);
-  wrap.appendChild(preview); wrap.appendChild(side);
+  // The thumbnail is a fixed 84px square, so the caption goes in a column BESIDE
+  // it rather than inside it, where the image would cover it.
+  const left = el('div');
+  left.style.cssText = 'display:flex;flex-direction:column;flex:0 0 auto;max-width:110px';
+  left.appendChild(preview); left.appendChild(origin);
+  wrap.appendChild(left); wrap.appendChild(side);
   wrap._collect = () => wrap._path;
   return wrap;
 }
 
-/* Monster repeating block (traits / actions / reactions / legendary actions).
+/* Monster repeating block (traits / actions / bonus actions / reactions / legendary actions).
    Each row is { name, desc }; when `attack` is set the row also carries
    { bonus, damage } — the two fields the monster sheet's attack rows and the
    dice roller read, so an action entered here is immediately rollable.
@@ -540,6 +656,10 @@ const FX_TARGETS = (() => {
   p('speed.walk','Walking speed','Combat',['add','set']); p('speed.fly','Flying speed','Combat',['add','set','grant']); p('speed.swim','Swimming speed','Combat',['add','set','grant']); p('speed.climb','Climbing speed','Combat',['add','set','grant']);
   p('hp.max','Hit Point maximum','Combat',['add']); p('hp.temp','Temporary HP','Combat',['add']);
   p('attack.hit','Attack rolls (to-hit)','Attacks',['add']); p('attack.damage','Weapon damage','Attacks',['add']); p('attack.extraDamage','Extra damage die','Attacks',['add']);
+  // Damage the player types at the moment of rolling, rather than a fixed value set
+  // here. Gives the attack a sword button that opens a box for a number or an XdY+Z
+  // expression — for weapons whose damage genuinely varies with the situation.
+  p('attack.userDamage','User input damage','Attacks',['grant']);
   p('spell.saveDC','Spell save DC','Spellcasting',['add']); p('spell.attack','Spell attack bonus','Spellcasting',['add']);
   p('resistance','Damage resistance','Defenses',['grant']); p('immunity','Damage immunity','Defenses',['grant']); p('vulnerability','Damage vulnerability','Defenses',['grant']);
   p('sense.darkvision','Darkvision','Senses',['grant']); p('sense.blindsight','Blindsight','Senses',['grant']); p('sense.tremorsense','Tremorsense','Senses',['grant']); p('sense.truesight','Truesight','Senses',['grant']);
@@ -548,6 +668,9 @@ const FX_TARGETS = (() => {
   return t;
 })();
 function fxValueKind(target, op) {
+  // A switch, not a quantity: the amount is typed at roll time, so there is nothing
+  // to enter here.
+  if (target === 'attack.userDamage') return 'none';
   if (['resistance','immunity','vulnerability','attack.extraDamage'].includes(target)) return 'damageType';
   if (target.startsWith('sense.') || target.startsWith('speed.')) return op==='grant'?'range':'number';
   if (target.startsWith('prof.')) return 'text';
@@ -596,7 +719,12 @@ function buildEffectEditor(effect) {
   wrap._collect = () => {
     const modifiers = wrap._mods.map(m=>({ id:m.id||('fx'+Math.random().toString(36).slice(2,7)), kind:'sheet', target:m.target, op:m.op, value:m.value||'' }));
     const text = txt.value.trim();
-    return (modifiers.length || text) ? { type:'magical', modifiers, spells:[], text } : null;
+    if (!modifiers.length && !text) return null;
+    // 'magical' marks a genuine magic item (📜 badge, magic-item styling); 'trait' is
+    // an ordinary item with a special property. Both apply their modifiers the same
+    // way — the type only decides how the item is PRESENTED.
+    const isMagic = (document.getElementById('f_type') || {}).value === 'magical';
+    return { type: isMagic ? 'magical' : 'trait', modifiers, spells:[], text };
   };
   return wrap;
 }
@@ -648,21 +776,29 @@ function buildRow() {
   const name = fv('name');
   if (!name) { toast('Name is required', 'err'); return null; }
 
-  if (currentType === 'weapons') {
-    const data = { name, cost: fv('cost'), damage: fv('damage'), damageType: fv('damageType'),
-      weight: fnum('weight') || 0, type: fv('type'), properties: fv('properties'), edition:'Custom', source:'Custom' };
+  if (isEquipType(currentType)) {
+    const data = { name, edition:'Custom', source:'Custom' };
+    // Promoted columns come straight from the form definition, so adding a field to
+    // a type's `fields` list is all that is needed for it to be saved.
+    (TYPES[currentType].fields || []).forEach(f => {
+      if (f.k === 'name' || f.k === 'effect' || f.k === 'extraRolls') return;
+      data[f.k] = (f.type === 'number') ? (fnum(f.k) || 0) : fv(f.k);
+    });
     const xr = document.getElementById('f_extraRolls'); if (xr && xr._collect) { const rolls = xr._collect(); if (rolls.length) data.extraRolls = rolls; }
-    // Effects only belong to magical items; ignore the editor for any other category.
-    if (data.type === 'magical') {
+    // Special traits apply to ANY item, not only magical ones: a plain sling can be
+    // awkward to aim, ordinary boots can add speed. `magical` is set only for the
+    // magical category, so the 📜 badge and magic-item styling still mean "this is a
+    // magic item" rather than "this has a trait".
+    {
       const fx = document.getElementById('f_effect');
       const effect = fx && fx._collect ? fx._collect() : null;
       if (effect) {
         data.effect = effect;
         data.text = effect.text || '';     // keep the flat text mirror the sheet also reads
-        data.magical = true;               // marks the item magical on the sheet
+        if (data.type === 'magical') data.magical = true;
       }
     }
-    const row = { category:'weapons', sort_order: 999, data: JSON.stringify(data) };
+    const row = { category: currentType, sort_order: 999, data: JSON.stringify(data) };
     if (editingId) row.id = editingId;
     return row;
   }
@@ -701,7 +837,7 @@ function buildRow() {
   }
 
   if (currentType === 'monsters') {
-    // Merge onto the EXISTING stat block: traits, actions, reactions and legendary
+    // Merge onto the EXISTING stat block: traits, actions, bonus actions, reactions and legendary
     // actions aren't in this form, and rebuilding from scratch would silently wipe
     // them. Only the fields shown here are overwritten.
     const prev = editingId ? ((rawRows.find(r => r._pk === editingId) || {})._data || {}) : {};
@@ -722,9 +858,9 @@ function buildRow() {
     // separately by saveEntry() after the row exists; an explicit Remove clears it.
     const imgEd = document.getElementById('f_image');
     if (imgEd) { if (imgEd._removed && !imgEd._pending) delete md.image; else if (imgEd._path) md.image = imgEd._path; }
-    // The four repeating blocks. Collected from their editors, so anything the DM
+    // The five repeating blocks. Collected from their editors, so anything the DM
     // added here lands in exactly the shape the monster sheet renders.
-    ['traits','actions','reactions','legendary'].forEach(k => {
+    ['traits','actions','bonusActions','reactions','legendary'].forEach(k => {
       const ed = document.getElementById('f_' + k);
       if (ed && ed._collect) md[k] = ed._collect();
     });
@@ -789,8 +925,8 @@ async function loadEntries() {
   // Normalise to `_pk` so the list/edit/delete paths don't care which it is.
   const pkCol = def.pk || 'id';
   rawRows.forEach(r => { r._pk = r[pkCol]; });
-  if (currentType === 'weapons') {
-    entries = rawRows.filter(r => r.category === 'weapons').map(r => ({ id: r._pk, name: r._data.name, source: r._data.source || (r._data.edition === 'Custom' ? 'Custom' : ''), _row: r }));
+  if (isEquipType(currentType)) {
+    entries = rawRows.filter(r => r.category === currentType).map(r => ({ id: r._pk, name: r._data.name, source: r._data.source || (r._data.edition === 'Custom' ? 'Custom' : ''), _row: r }));
   } else {
     entries = rawRows.map(r => ({ id: r._pk, name: r.name, source: r.source, _row: r }));
   }
@@ -826,9 +962,16 @@ function editEntry(e) {
   const def = TYPES[currentType];
   const data = e._row._data || {};
   const v = {};
-  if (currentType === 'weapons') {
-    Object.assign(v, { name: data.name, cost: data.cost, damage: data.damage, damageType: data.damageType, weight: data.weight, type: data.type, properties: data.properties, extraRolls: data.extraRolls || [],
-      effect: data.effect || (data.text ? { modifiers:[], text:data.text } : null) });
+  if (isEquipType(currentType)) {
+    // Every equipment category shares one shape; only the promoted columns differ,
+    // so copy whatever this type's form declares rather than listing keys per type.
+    (TYPES[currentType].fields || []).forEach(f => {
+      if (f.k === 'effect') return;
+      if (data[f.k] != null) v[f.k] = data[f.k];
+    });
+    v.name = data.name;
+    if (currentType === 'weapons') v.extraRolls = data.extraRolls || [];
+    v.effect = data.effect || (data.text ? { modifiers:[], text:data.text } : null);
   } else if (currentType === 'spells') {
     Object.assign(v, { name: e._row.name, level: e._row.level, school: e._row.school });
     ['time','range','components','duration','damage','damageType','save','attack','heal','area','higher','effect','scaleDice','scaleBase'].forEach(k => { if (data[k] != null) v[k] = data[k]; });
@@ -845,11 +988,15 @@ function editEntry(e) {
     if (data.languageChoice) v.languageChoice = data.languageChoice;
   } else if (currentType === 'monsters') {
     v.name = e._row.name;
+    // Context for the portrait picker only. Never collected on save: saveEntry()
+    // reads inputs by `f_<key>` id and there is no field with this key, so it
+    // cannot reach the row.
+    v._templateId = e._row.template_id;
     ['cr','size','type','alignment','ac','hp','speed','savingThrows','skills','senses','languages','dmgRes','dmgImm','condImm','legendaryDesc','lairActions','lore','image']
       .forEach(k => { if (data[k] != null) v[k] = data[k]; });
     ['ms_str','ms_dex','ms_con','ms_int','ms_wis','ms_cha'].forEach(k => { v[k] = (data[k] != null ? data[k] : 10); });
     // Repeating blocks — copied so editing the form can't mutate the loaded row.
-    ['traits','actions','reactions','legendary'].forEach(k => {
+    ['traits','actions','bonusActions','reactions','legendary'].forEach(k => {
       v[k] = Array.isArray(data[k]) ? data[k].map(x => ({ ...x })) : [];
     });
   } else if (currentType === 'races') {
@@ -882,13 +1029,370 @@ async function deleteEntry(e) {
 // ── Restore defaults (reseed; keeps custom) ──
 document.getElementById('reseedBtn').addEventListener('click', async () => {
   const def = TYPES[currentType];
-  if (currentType === 'weapons') { toast('Weapons have no reseed — official weapons live in Equipment.', 'err'); return; }
+  if (isEquipType(currentType)) { toast('Equipment has no reseed — edit it in Tables mode.', 'err'); return; }
   if (!def.reset) { toast(def.label + ' have no built-in defaults to restore.', 'err'); return; }
   if (!confirm('Re-add any missing built-in ' + def.label.toLowerCase() + '?\n\nThis only restores official entries that were deleted. It never overwrites or deletes — custom entries and your edits are all kept.')) return;
   try { await api(def.reset, { method:'POST' }); toast('Defaults restored'); loadEntries(); }
   catch (e) { toast('Restore failed', 'err'); }
 });
 document.getElementById('entrySearch').addEventListener('input', renderEntries);
+
+
+// ══ TABLES MODE ═══════════════════════════════════════════════════════════════
+// Ported from the standalone database tool, which this file replaces. Two grids
+// live here:
+//   • equipment — weapons / armor / utility. The forms above can only build a
+//     weapon, so armour and utility items are editable ONLY here.
+//   • raw tables — every table in the SQLite file, edited row by row, with JSON
+//     columns validated before they are sent.
+// Deliberately NOT carried over: "Reset to defaults", which wiped the whole
+// equipment set. The endpoint still exists if it is ever needed.
+
+let mode = 'create';
+let eqDB = { weapons: [], armor: [], utility: [] };
+let currentCat = 'weapons';
+let searchQ = '';
+let eqSaveTimer = null;
+let tablesMeta = [];
+let currentTable = null;
+let tableInfo = null;
+let _tablesLoaded = false;
+
+// Column layouts for the equipment grids. `auto` takes the leftover width, so it
+// is placed on the field that benefits most and never on a trailing column —
+// anything after it gets pushed off the right edge on a narrow window.
+const EQ_SCHEMAS = {
+  weapons:[
+    {key:'name',      label:'Name',      type:'text',   w:'140px'},
+    {key:'cost',      label:'Cost',      type:'text',   w:'58px'},
+    {key:'damage',    label:'Damage',    type:'text',   w:'62px'},
+    {key:'damageType',label:'Dmg Type',  type:'select', w:'104px',
+     opts:['bludgeoning','piercing','slashing','fire','cold','lightning','acid','poison','radiant','necrotic','psychic','thunder','force','']},
+    {key:'weight',    label:'Wt.',       type:'number', w:'44px'},
+    {key:'type',      label:'Type',      type:'select', w:'78px',
+     opts:['simple','martial','exotic','magical','']},
+    {key:'properties',label:'Properties',type:'text',   w:'auto'},
+    {key:'edition',   label:'Ed.',       type:'select', w:'56px', opts:['5e','3.5e','Custom']},
+  ],
+  armor:[
+    {key:'name',     label:'Name',  type:'text',   w:'150px'},
+    {key:'cost',     label:'Cost',  type:'text',   w:'62px'},
+    {key:'ac',       label:'AC',    type:'number', w:'40px'},
+    {key:'type',     label:'Type',  type:'select', w:'74px', opts:['light','medium','heavy','shield','']},
+    {key:'strength', label:'Str.',  type:'number', w:'40px'},
+    {key:'weight',   label:'Wt.',   type:'number', w:'44px'},
+    {key:'notes',    label:'Notes', type:'text',   w:'auto'},
+    {key:'edition',  label:'Ed.',   type:'select', w:'56px', opts:['5e','3.5e','Custom']},
+  ],
+  utility:[
+    {key:'name',    label:'Name',   type:'text',   w:'190px'},
+    {key:'cost',    label:'Cost',   type:'text',   w:'66px'},
+    {key:'weight',  label:'Wt.',    type:'number', w:'44px'},
+    {key:'type',    label:'Type',   type:'select', w:'78px', opts:['','magical','drink']},
+    {key:'notes',   label:'Notes',  type:'text',   w:'auto'},
+    {key:'edition', label:'Ed.',    type:'select', w:'56px', opts:['5e','3.5e','Custom']},
+  ]
+};
+const EQ_DEFAULTS = {
+  weapons:{name:'',cost:'',damage:'',damageType:'slashing',weight:0,type:'simple',properties:'',edition:'5e'},
+  armor:  {name:'',cost:'',ac:0,type:'light',strength:0,weight:0,notes:'',edition:'5e'},
+  utility:{name:'',cost:'',weight:0,notes:'',edition:'5e'},
+};
+
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function cap(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+function setSaveStatus(txt, cls){
+  const el=document.getElementById('saveSt');
+  if (el) { el.textContent=txt; el.className='save-st'+(cls?' '+cls:''); }
+}
+
+function switchMode(m) {
+  mode = m; searchQ = '';
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  document.getElementById('createMode').style.display = (m === 'create') ? '' : 'none';
+  document.getElementById('tablesMode').style.display = (m === 'tables') ? '' : 'none';
+  const note = document.getElementById('modeNote');
+  if (note) note.textContent = (m === 'create')
+    ? 'Rich forms for custom entries'
+    : 'Grids for equipment and raw database tables';
+  if (m === 'tables') {
+    // Load once, lazily: the raw table list is only needed if this mode is opened.
+    if (!_tablesLoaded) {
+      _tablesLoaded = true;
+      Promise.all([loadEquipment(), loadTablesList()]).then(() => { renderGridChrome(); renderGrid(); });
+      return;
+    }
+    renderGridChrome(); renderGrid();
+  }
+}
+
+// `currentCat` doubles as the selected raw table: an equipment category when it is
+// one of the three, otherwise a table name.
+function isEqCat(c){ return c === 'weapons' || c === 'armor' || c === 'utility'; }
+
+function renderGridChrome() {
+  const sub = document.getElementById('subBar');
+  const tb  = document.getElementById('gridToolbar');
+  sub.innerHTML =
+    ['weapons','armor','utility'].map(c =>
+      `<button class="tab-btn${c===currentCat?' active':''}" onclick="switchCat('${c}')">${cap(c)} <span class="tab-ct">${(eqDB[c]||[]).length}</span></button>`
+    ).join('') +
+    '<span style="width:14px"></span>' +
+    tablesMeta.map(t =>
+      `<button class="tab-btn${t.name===currentCat?' active':''}" data-tbl="${esc(t.name)}" onclick="switchCat('${esc(t.name)}')">${esc(t.name)} <span class="tab-ct">${t.rowCount}</span></button>`
+    ).join('');
+  tb.innerHTML = isEqCat(currentCat)
+    ? `<div class="field" style="max-width:220px"><input type="text" id="gridSearch" placeholder="Search by name…" autocomplete="off"></div>
+       <button class="btn" onclick="addEqItem()">+ Add ${cap(currentCat).replace(/s$/,'')}</button>
+       <span class="tb-note">Saved live — the NPC tool reads from here.</span>
+       <span class="save-st" id="saveSt"></span>`
+    : `<div class="field" style="max-width:220px"><input type="text" id="gridSearch" placeholder="Filter rows…" autocomplete="off"></div>
+       <button class="btn" onclick="addTableRow()">+ Add Row</button>
+       <button class="btn" onclick="selectTable(currentTable)">⟳ Reload</button>
+       <span class="tb-note">Raw table editor — JSON columns are validated on save.</span>`;
+  const si = document.getElementById('gridSearch');
+  if (si) { si.value = searchQ; si.addEventListener('input', e => { searchQ = e.target.value; renderGrid(); }); }
+}
+
+function switchCat(c) {
+  currentCat = c; searchQ = '';
+  if (isEqCat(c)) { renderGridChrome(); renderGrid(); }
+  else selectTable(c);
+}
+
+function renderGrid() {
+  if (isEqCat(currentCat)) renderEquipmentGrid();
+  else renderTableGrid();
+}
+
+// ── equipment grid ──
+function loadEquipment() {
+  return fetch('/api/equipment').then(r => r.json()).then(d => {
+    eqDB = { weapons: d.weapons||[], armor: d.armor||[], utility: d.utility||[] };
+  }).catch(() => toast('Could not load equipment', 'err'));
+}
+function saveEquipment() {
+  setSaveStatus('Saving…');
+  return fetch('/api/equipment', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ weapons: eqDB.weapons, armor: eqDB.armor, utility: eqDB.utility })
+  }).then(r => r.json()).then(d => {
+    if (d && d.ok) setSaveStatus('Saved');
+    else { setSaveStatus('Save failed','err'); toast('Save failed','err'); }
+  }).catch(() => { setSaveStatus('Save failed','err'); toast('Save failed','err'); });
+}
+function markEqDirty() {
+  setSaveStatus('Unsaved changes…','dirty');
+  clearTimeout(eqSaveTimer); eqSaveTimer = setTimeout(saveEquipment, 1000);
+}
+function eqFiltered() {
+  const q = searchQ.toLowerCase();
+  return (eqDB[currentCat]||[]).map((item,i)=>({item,i}))
+    .filter(({item})=>!q||(item.name||'').toLowerCase().includes(q));
+}
+function buildEqCell(col, item) {
+  const v = item[col.key] ?? '';
+  if (col.type === 'select') {
+    const opts = col.opts.map(o=>`<option value="${esc(o)}"${String(o)===String(v)?' selected':''}>${o||'—'}</option>`).join('');
+    return `<select data-key="${col.key}">${opts}</select>`;
+  }
+  return `<input type="${col.type==='number'?'number':'text'}" value="${esc(v)}" data-key="${col.key}" autocomplete="off">`;
+}
+function renderEquipmentGrid() {
+  const schema = EQ_SCHEMAS[currentCat];
+  const rows = eqFiltered();
+  const cols = schema.length + 3;
+  let head = `<tr><th class="td-drag"></th><th class="td-num">#</th>`;
+  for (const c of schema) head += `<th${c.w!=='auto'?` style="width:${c.w}"`:''}>${c.label}</th>`;
+  head += `<th class="td-act"></th></tr>`;
+  const body = rows.length ? rows.map(({item,i},di) => {
+    let cells = `<td class="td-drag"><span class="drag-hdl" title="Drag to reorder">⠿</span></td><td class="td-num">${di+1}</td>`;
+    for (const col of schema) cells += `<td>${buildEqCell(col,item)}</td>`;
+    cells += `<td class="td-act"><div class="row-acts">
+      <button class="rbtn" data-act="up" title="Move up">↑</button>
+      <button class="rbtn" data-act="dn" title="Move down">↓</button>
+      <button class="rbtn" data-act="dup" title="Duplicate">⧉</button>
+      <button class="rbtn del" data-act="del" title="Delete">✕</button></div></td>`;
+    return `<tr class="db-row" data-orig="${i}">${cells}</tr>`;
+  }).join('')
+    : `<tr><td colspan="${cols}" style="text-align:center;padding:30px;color:var(--ink3);font-style:italic">${searchQ?'No items match.':'Nothing here yet.'}</td></tr>`;
+  document.getElementById('tableWrap').innerHTML =
+    `<table class="db-table"><thead>${head}</thead><tbody id="eqtbd">${body}</tbody></table>`;
+  wireEqGrid();
+}
+function wireEqGrid() {
+  const tbd = document.getElementById('eqtbd');
+  if (!tbd) return;
+  tbd.addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-orig]'); if (!tr) return;
+    const idx = +tr.dataset.orig, key = e.target.dataset.key; if (!key) return;
+    let val = e.target.value;
+    if (e.target.type === 'number') val = val===''?'':+val;
+    eqDB[currentCat][idx][key] = val;
+    markEqDirty();
+  });
+  tbd.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]'); if (!btn) return;
+    const tr = btn.closest('tr[data-orig]'); if (!tr) return;
+    const idx = +tr.dataset.orig, act = btn.dataset.act;
+    if (act==='up')  moveEqItem(idx,-1);
+    if (act==='dn')  moveEqItem(idx, 1);
+    if (act==='dup') dupEqItem(idx);
+    if (act==='del') delEqItem(idx);
+  });
+}
+function addEqItem() {
+  eqDB[currentCat].unshift({ ...EQ_DEFAULTS[currentCat] });
+  saveEquipment(); renderGridChrome(); renderEquipmentGrid();
+}
+function moveEqItem(idx, dir) {
+  const arr = eqDB[currentCat], j = idx + dir;
+  if (j < 0 || j >= arr.length) return;
+  const tmp = arr[idx]; arr[idx] = arr[j]; arr[j] = tmp;
+  saveEquipment(); renderEquipmentGrid();
+}
+function dupEqItem(idx) {
+  const copy = { ...eqDB[currentCat][idx] };
+  copy.name = (copy.name||'') + ' (copy)';
+  eqDB[currentCat].splice(idx+1, 0, copy);
+  saveEquipment(); renderGridChrome(); renderEquipmentGrid(); toast('Item duplicated');
+}
+function delEqItem(idx) {
+  const item = eqDB[currentCat][idx];
+  const name = (item && item.name) || 'this item';
+  if (!confirm('Delete "' + name + '"?')) return;
+  eqDB[currentCat].splice(idx,1);
+  saveEquipment(); renderGridChrome(); renderEquipmentGrid(); toast('Item deleted');
+}
+
+// ── raw table grid ──
+function loadTablesList() {
+  return fetch('/api/db/tables').then(r => r.json()).then(d => {
+    tablesMeta = (d && d.tables) || [];
+  }).catch(() => { tablesMeta = []; });
+}
+function selectTable(name) {
+  if (!name) return;
+  currentTable = name; currentCat = name; searchQ = '';
+  fetch('/api/db/table/' + encodeURIComponent(name)).then(r => r.json()).then(d => {
+    tableInfo = d;
+    renderGridChrome();
+    renderTableGrid();
+  }).catch(()=>toast('Failed to load table','err'));
+}
+function looksJson(v) {
+  if (typeof v !== 'string') return false;
+  const t = v.trim();
+  if (!(t.startsWith('{') || t.startsWith('['))) return false;
+  try { JSON.parse(t); return true; } catch(_) { return false; }
+}
+function isNumericType(t){ return /INT|REAL|NUM|DEC|FLOA|DOUB/i.test(t||''); }
+function buildGenericCell(col, v, isNew) {
+  const key = esc(col.name);
+  const pkAttr = col.pk ? ' data-pk="1"' : '';
+  const ro = (col.pk && !isNew) ? ' readonly' : '';
+  if (looksJson(v))
+    return `<textarea class="gcell json-cell" data-col="${key}" data-json="1"${pkAttr}${ro} spellcheck="false">${esc(v)}</textarea>`;
+  const val = v==null ? '' : esc(String(v));
+  if (isNumericType(col.type))
+    return `<input class="gcell" type="text" inputmode="decimal" data-col="${key}" data-num="1"${pkAttr} value="${val}"${ro}>`;
+  if (typeof v === 'string' && v.length > 60)
+    return `<textarea class="gcell" data-col="${key}"${pkAttr}${ro} spellcheck="false">${val}</textarea>`;
+  return `<input class="gcell" type="text" data-col="${key}"${pkAttr} value="${val}"${ro}>`;
+}
+function buildGenericRow(row, origIdx, cols, isNew) {
+  let cells = '';
+  cols.forEach(c => { cells += `<td>${buildGenericCell(c, isNew ? '' : row[c.name], isNew)}</td>`; });
+  cells += `<td class="td-act2"><div class="grow-acts">
+    <button class="btn xs save" data-gact="save">Save</button>
+    <button class="btn xs ${isNew?'':'dng'}" data-gact="${isNew?'cancel':'del'}">✕</button></div></td>`;
+  return `<tr class="db-row gen-row${isNew?' new-row':''}"${isNew?' data-new="1"':` data-orig="${origIdx}"`}>${cells}</tr>`;
+}
+function renderTableGrid() {
+  const wrap = document.getElementById('tableWrap');
+  if (!tableInfo || !tableInfo.columns) {
+    wrap.innerHTML = '<div style="padding:30px;color:var(--ink3);font-style:italic">Select a table.</div>'; return;
+  }
+  const cols = tableInfo.columns;
+  const q = searchQ.toLowerCase();
+  const rows = tableInfo.rows.map((r,i)=>({r,i})).filter(({r})=>!q||JSON.stringify(r).toLowerCase().includes(q));
+  let head = '<tr>';
+  cols.forEach(c => head += `<th class="${c.pk?'th-pk':''}" title="${esc(c.type)}${c.pk?' · PRIMARY KEY':''}">${esc(c.name)}${c.pk?' 🔑':''}</th>`);
+  head += '<th class="td-act2">Row</th></tr>';
+  const body = rows.length
+    ? rows.map(({r,i})=>buildGenericRow(r,i,cols,false)).join('')
+    : `<tr><td colspan="${cols.length+1}" style="text-align:center;padding:30px;color:var(--ink3);font-style:italic">${searchQ?'No rows match.':'No rows.'}</td></tr>`;
+  wrap.innerHTML = `<table class="db-table gen"><thead>${head}</thead><tbody id="gtbd">${body}</tbody></table>`;
+  wireGenericBody();
+}
+function wireGenericBody() {
+  const tbd = document.getElementById('gtbd');
+  if (!tbd) return;
+  tbd.addEventListener('input', e => {
+    const tr = e.target.closest('tr'); if (tr && !tr.dataset.new) tr.classList.add('dirty');
+    if (e.target.dataset.json) e.target.classList.remove('bad');
+  });
+  tbd.addEventListener('click', e => {
+    const btn = e.target.closest('[data-gact]'); if (!btn) return;
+    const tr = btn.closest('tr'); if (!tr) return;
+    const act = btn.dataset.gact;
+    if (act==='save')   saveGenericRow(tr);
+    if (act==='del')    confirmDeleteRow(tr);
+    if (act==='cancel') tr.remove();
+  });
+}
+function gatherRow(tr) {
+  const row = {}; let bad = null;
+  tr.querySelectorAll('.gcell').forEach(el => {
+    const col = el.dataset.col;
+    let val = el.value;
+    if (el.dataset.pk && val.trim() === '') return;   // blank PK → autoincrement insert
+    if (el.dataset.json) {
+      const t = val.trim();
+      if (t === '') { val = ''; }
+      else { try { JSON.parse(t); val = t; } catch(_) { bad = col; el.classList.add('bad'); } }
+    } else if (el.dataset.num) {
+      val = val.trim()==='' ? null : (isFinite(Number(val)) ? Number(val) : val);
+    }
+    row[col] = val;
+  });
+  return { row, bad };
+}
+function saveGenericRow(tr) {
+  const g = gatherRow(tr);
+  if (g.bad) { toast('Invalid JSON in column "'+g.bad+'"', 'err'); return; }
+  fetch('/api/db/table/' + encodeURIComponent(currentTable) + '/upsert', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ row: g.row })
+  }).then(r=>r.json()).then(d=>{
+    if (d && d.ok) { toast('Row saved'); reloadTablesAndCurrent(); }
+    else toast('Save failed: '+((d&&d.error)||'unknown'), 'err');
+  }).catch(()=>toast('Save failed','err'));
+}
+function confirmDeleteRow(tr) {
+  const pkCols = tableInfo.columns.filter(c=>c.pk);
+  const key = {};
+  tr.querySelectorAll('.gcell[data-pk]').forEach(el => key[el.dataset.col] = el.value);
+  if (!pkCols.length) tr.querySelectorAll('.gcell').forEach(el => key[el.dataset.col] = el.value);
+  const label = Object.values(key)[0] || 'this row';
+  if (!confirm('Delete row "' + label + '" from ' + currentTable + '?')) return;
+  fetch('/api/db/table/' + encodeURIComponent(currentTable) + '/delete', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ key })
+  }).then(r=>r.json()).then(d=>{
+    if (d && d.ok) { toast('Row deleted'); reloadTablesAndCurrent(); }
+    else toast('Delete failed: '+((d&&d.error)||'unknown'), 'err');
+  }).catch(()=>toast('Delete failed','err'));
+}
+function addTableRow() {
+  if (!tableInfo) return;
+  const tbd = document.getElementById('gtbd'); if (!tbd) return;
+  if (tbd.querySelector('td[colspan]')) tbd.innerHTML = '';
+  tbd.insertAdjacentHTML('afterbegin', buildGenericRow({}, -1, tableInfo.columns, true));
+  const first = tbd.querySelector('tr');
+  if (first) { const c = first.querySelector('.gcell:not([readonly])'); if (c) c.focus(); }
+}
+function reloadTablesAndCurrent() {
+  loadTablesList().then(() => selectTable(currentTable));
+}
 
 // ── DM gate + init ──
 (async () => {

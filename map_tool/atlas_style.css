@@ -16,8 +16,17 @@
 }
 
 /* ── RESET ───────────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+*, *::before, *::after { 
+  box-sizing: border-box; 
+  margin: 0; 
+  padding: 0; 
+}
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink);
+}
 
 /* ── CURSORS ─────────────────────────────────────────────── */
 /* Custom arrow/hand, served from the web root so the path works from any
@@ -478,12 +487,15 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
 }
 .maptools-submenu.open { display: block; }
 /* Gold variant of the NPC-tool pill, used for the "Edit DB" button */
+/* Edit DB reads as the same kind of control as ⚔ Combat, so it takes the solid
+   gold fill rather than a translucent tint. */
 .npc-tool-btn-gold {
-  background: rgba(200,146,42,0.22);
-  border-color: rgba(200,146,42,0.55);
-  color: #e8c96a;
+  background: var(--seal-gold);
+  border-color: var(--seal-gold);
+  color: var(--ink);
+  font-weight: 600;
 }
-.npc-tool-btn-gold:hover { background: rgba(200,146,42,0.45); color: #fff; }
+.npc-tool-btn-gold:hover { background: #e0a430; border-color: #e0a430; color: var(--ink); }
 
 /* ── INDIVIDUAL MARKER ───────────────────────────────────── */
 .marker {
@@ -658,18 +670,24 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
 .player-link-copy:hover { background: rgba(60,160,60,0.4); color: #fff; }
 .player-link-copy.copied { background: rgba(60,160,60,0.6); color: #fff; }
 /* NPC Tool button — standalone, left of the Players field, red like the DM-view accents */
+/* NPC tool / Edit DB sit beside the Combat button, so they must MATCH it: same
+   metrics as .btn (font, size, letter-spacing, padding, border width) so all
+   three line up at one height. Only the colours differ — NPC tool keeps its red
+   identity, Edit DB its gold. The player bar is deliberately left alone. */
 .npc-tool-btn {
   background: rgba(180,30,30,0.2);
-  border: 1px solid rgba(200,50,50,0.45);
+  border: 1.5px solid rgba(200,50,50,0.45);
   color: #e07070;
-  font-size: 0.65rem;
-  padding: 2px 10px;
-  border-radius: 3px;
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  border-radius: 0;
   cursor: url('/art/link.cur'), pointer;
   white-space: nowrap;
   flex-shrink: 0;
   font-family: 'Cinzel', serif;
-  transition: background 0.12s;
+  transition: background .15s, color .15s, border-color .15s;
 }
 .npc-tool-btn:hover { background: rgba(200,50,50,0.4); color: #fff; }
 
@@ -694,6 +712,49 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
 .plk-mini { background: #21262d; border: 1px solid #30363d; color: #cdd9e5; border-radius: 3px; font-size: 0.68rem; padding: 3px 8px; cursor: url('/art/link.cur'), pointer; }
 .plk-mini:hover { background: #2d333b; }
 .plk-mini.danger:hover { background: #8b2020; border-color: #c04040; color: #fff; }
+
+/* Player Links: the sheets a player controls.
+   Chips for what they ACTUALLY hold, plus one small picker to add another. This
+   replaced a <select multiple size="4">, which drew every sheet in the game inside
+   every player row  a list of characters that player had nothing to do with. */
+.plk-chars { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 180px; }
+.plk-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.plk-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  background: #21262d; border: 1px solid #30363d; border-radius: 10px;
+  padding: 1px 3px 1px 8px; font-size: 0.7rem; color: #cdd9e5; white-space: nowrap;
+}
+.plk-chip-x {
+  background: none; border: none; color: #7d8590; cursor: url('/art/link.cur'), pointer;
+  font-size: 0.85rem; line-height: 1; padding: 0 3px;
+}
+.plk-chip-x:hover { color: #ff9c9c; }
+.plk-none { font-size: 0.7rem; font-style: italic; color: #6e7681; }
+/* Search-to-add. The results hang BELOW the input without pushing the table around,
+   so the row keeps its height whether the list is open or not. */
+.plk-find { position: relative; }
+.plk-search {
+  background: #161b22; border: 1px solid #30363d; color: #cdd9e5;
+  border-radius: 3px; font-size: 0.68rem; padding: 3px 6px; width: 130px;
+}
+.plk-search:focus { outline: none; border-color: #4a5560; }
+.plk-search::placeholder { color: #6e7681; font-style: italic; }
+.plk-results {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 40;
+  min-width: 170px; max-height: 220px; overflow-y: auto;
+  background: #0d1117; border: 1px solid #30363d; border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.55); margin-top: 2px;
+}
+.plk-results.open { display: block; }
+.plk-result {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; text-align: left; background: none; border: none;
+  color: #cdd9e5; font-size: 0.7rem; padding: 4px 8px;
+  cursor: url('/art/link.cur'), pointer;
+}
+.plk-result:hover { background: #1f2937; }
+.plk-result-kind { font-size: 0.62rem; color: #6e7681; font-style: italic; white-space: nowrap; }
+.plk-result-none { font-size: 0.66rem; color: #6e7681; font-style: italic; padding: 4px 8px; }
 .plk-foot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #30363d; flex-wrap: wrap; }
 .plk-btn { background: #2a1e0c; color: #e8c96a; border: 1px solid #6a4a10; border-radius: 4px; padding: 6px 14px; cursor: url('/art/link.cur'), pointer; font-size: 0.82rem; }
 .plk-btn:hover { background: #3a2a10; color: #fff; }
