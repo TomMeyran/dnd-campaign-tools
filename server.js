@@ -245,6 +245,18 @@ async function openDb() {
     created        INTEGER NOT NULL DEFAULT 0
   )`);
   try { dbWrite("ALTER TABLE players ADD COLUMN discord_channel TEXT NOT NULL DEFAULT ''"); } catch(_) {}
+  // One PC per player (2026-12-24): pc_id names which of the player's sheets is their
+  // player character; the rest of character_id are companions that belong to it. The
+  // ALTER only succeeds the first time, and that is the one moment the existing rows
+  // are given a PC: the first CHARACTER sheet each player holds (a mule never is one).
+  try {
+    dbWrite("ALTER TABLE players ADD COLUMN pc_id TEXT NOT NULL DEFAULT ''");
+    const typeOf = sheetTypeLookup();
+    dbGetAll('SELECT pid, character_id FROM players').forEach(p => {
+      const pc = firstCharacterId(charIdList(p.character_id), typeOf);
+      if (pc) dbWrite('UPDATE players SET pc_id = ? WHERE pid = ?', [pc, p.pid]);
+    });
+  } catch(_) {}
 
   // Small key→value store for singleton runtime state that should survive a restart
   // (currently the live combat/initiative tracker). One row per key, JSON value.
@@ -557,7 +569,9 @@ const DEFAULT_EQUIPMENT = {
     {name:'Arcane Focus (Rod)',cost:'10 gp',weight:2,notes:'Channels arcane spells',edition:'5e'},
     {name:'Arcane Focus (Staff)',cost:'5 gp',weight:4,notes:'Channels arcane spells',edition:'5e'},
     {name:'Arcane Focus (Wand)',cost:'10 gp',weight:1,notes:'Channels arcane spells',edition:'5e'},
-    {name:'Arrows (20)',cost:'1 gp',weight:1,notes:'Ammunition for bows',edition:'5e'},
+    // HOMEBREW, not a mistake: there is no plain "Arrows" or "Crossbow Bolts" item. Arrows and
+    // bolts are named by their head (see HOMEBREW_RULES.md), and the ordinary one is the steel tip.
+    {name:'Steel Arrows (20)',cost:'1 gp',weight:1,notes:'Ammunition for bows — 20 steel-tipped arrows, the ordinary arrow (homebrew: arrows are named by their head)',edition:'5e'},
     {name:'Backpack',cost:'2 gp',weight:5,notes:'Holds 1 cubic foot / 30 lbs',edition:'5e'},
     {name:'Ball Bearings (1,000)',cost:'1 gp',weight:2,notes:'DC 10 Dex save or fall prone in 10x10 area',edition:'5e'},
     {name:'Barrel',cost:'2 gp',weight:70,notes:'Holds 40 gallons liquid or 4 cubic feet solid',edition:'5e'},
@@ -583,7 +597,7 @@ const DEFAULT_EQUIPMENT = {
     {name:'Clothes, Fine',cost:'15 gp',weight:6,notes:'',edition:'5e'},
     {name:"Clothes, Traveler's",cost:'2 gp',weight:4,notes:'',edition:'5e'},
     {name:'Component Pouch',cost:'25 gp',weight:2,notes:'Holds spell material components',edition:'5e'},
-    {name:'Crossbow Bolts (20)',cost:'1 gp',weight:1.5,notes:'Ammunition for crossbows',edition:'5e'},
+    {name:'Steel Crossbow Bolts (20)',cost:'1 gp',weight:1.5,notes:'Ammunition for crossbows — 20 steel-tipped bolts, the ordinary bolt (homebrew: bolts are named by their head)',edition:'5e'},
     {name:'Crowbar',cost:'2 gp',weight:5,notes:'Advantage on Strength checks for prying',edition:'5e'},
     {name:'Disguise Kit',cost:'25 gp',weight:3,notes:'',edition:'5e'},
     {name:'Druidic Focus (Mistletoe)',cost:'1 gp',weight:0,notes:'Channels druid spells',edition:'5e'},
@@ -2209,9 +2223,10 @@ function currentPlayer(req) {
 // column as a comma-separated list of npcIds, so no migration is needed and a row
 // written when only one was allowed is already a valid one-entry list.
 //
-// Every linked sheet is equal: each one is fully editable by that player, each can
-// be moved as a token, and each one's HP is theirs to change. Order matters only in
-// that the FIRST is what their invite link opens.
+// Every linked sheet is equal in CONTROL: each one is fully editable by that player,
+// each can be moved as a token, and each one's HP is theirs to change. Which of them
+// is the player's own character, and which merely belong to it, is a separate
+// question - see "one PC per player" below.
 function charIdList(raw) {
   return String(raw || '')
     .split(',')
@@ -2224,6 +2239,102 @@ function playerCharIds(p) { return p ? charIdList(p.character_id) : []; }
 // Serialise back to the column. Kept in one place so the storage format is only
 // decided here.
 function charIdsToColumn(ids) { return charIdList(ids.join(',')).join(','); }
+
+// ── one PC per player, and what belongs to it ───────────────────────────────
+// A player has ONE player character (players.pc_id). Every other sheet in their list
+// - a mount, a familiar, an NPC ally - is a COMPANION that belongs to that character:
+// Mira is a PC, her mule is a monster that belongs to Mira. Control is unchanged: the
+// player may edit and move every sheet in character_id, PC or companion alike. What
+// the distinction decides is how a sheet is labelled, which one the invite link
+// opens, and who gets the once-a-level reroll (the PC only).
+//
+// The PC is always a CHARACTER sheet. It is chosen without asking in exactly two
+// cases, both in pcAfterChange: a player with no PC is handed a character sheet, or
+// the PC they had leaves their list while another character arrives in the same
+// change. A companion already in the list is never promoted on its own - an NPC ally
+// must not turn into a player character because the real one was unlinked. The DM
+// names the PC by hand through POST /api/players/:pid { pcId }.
+
+// npcId -> 'character' | 'monster' | '' (no such sheet), from one query.
+function sheetTypeLookup() {
+  const types = new Map(dbGetAll('SELECT npc_id, type FROM npc_sheets').map(r => [slug(r.npc_id), r.type || '']));
+  return id => types.get(slug(id)) || '';
+}
+// The first character sheet in ids, '' when there is none. Pure.
+function firstCharacterId(ids, typeOf) { return ids.find(id => typeOf(id) === 'character') || ''; }
+// The PC after a player's list went from prevIds to nextIds. Pure.
+function pcAfterChange(prevPc, prevIds, nextIds, typeOf) {
+  if (prevPc && nextIds.includes(prevPc)) return prevPc;
+  return firstCharacterId(nextIds.filter(id => !prevIds.includes(id)), typeOf);
+}
+// A stored pc_id only counts while the sheet is still in the player's list.
+function playerPcId(p) {
+  const pc = slug((p && p.pc_id) || '');
+  return pc && playerCharIds(p).includes(pc) ? pc : '';
+}
+// What the player's links open first: their PC, or the first sheet they hold when
+// they have companions but no PC yet.
+function playerMainId(p) { return playerPcId(p) || playerCharIds(p)[0] || ''; }
+
+// THE one place a player's sheets are written. nextIds replaces their list. A sheet
+// has a single owner, so anything this player gains is taken from whoever held it;
+// the PC of every player touched is worked out again. wantPc (optional) names this
+// player's PC: '' for none, otherwise a character sheet in the new list - anything
+// else is refused and nothing is written. Returns null (no such player), { error },
+// or { ids, pcId }.
+function setPlayerSheets(pid, nextIds, wantPc) {
+  const me = getPlayer(pid);
+  if (!me) return null;
+  const typeOf = sheetTypeLookup();
+  const next   = charIdList(nextIds.join(','));
+  let pc = pcAfterChange(playerPcId(me), playerCharIds(me), next, typeOf);
+  if (wantPc !== undefined) {
+    const want = slug(wantPc);
+    if (want && !(next.includes(want) && typeOf(want) === 'character')) {
+      return { error: 'the PC must be a character sheet this player controls' };
+    }
+    pc = want;
+  }
+  listPlayers().forEach(o => {
+    if (o.pid === pid) return;
+    const ids  = playerCharIds(o);
+    const kept = ids.filter(x => !next.includes(x));
+    if (kept.length === ids.length) return;
+    dbWrite('UPDATE players SET character_id = ?, pc_id = ? WHERE pid = ?',
+           [charIdsToColumn(kept), pcAfterChange(playerPcId(o), ids, kept, typeOf), o.pid]);
+  });
+  dbWrite('UPDATE players SET character_id = ?, pc_id = ? WHERE pid = ?', [charIdsToColumn(next), pc, pid]);
+  return { ids: next, pcId: pc };
+}
+// Take one sheet away from whoever holds it (unassigned, or deleted).
+function releaseSheet(npcId) {
+  listPlayers().forEach(o => {
+    const ids = playerCharIds(o);
+    if (ids.includes(npcId)) setPlayerSheets(o.pid, ids.filter(x => x !== npcId));
+  });
+}
+
+// npcId -> { pid, player, role: 'pc' | 'companion', pcId } for every sheet a player
+// holds. pcId is the owner's PC ('' when they have none yet).
+function sheetOwners() {
+  const out = new Map();
+  listPlayers().forEach(p => {
+    const pc = playerPcId(p);
+    playerCharIds(p).forEach(id => out.set(id, { pid: p.pid, player: p.name || '', role: id === pc ? 'pc' : 'companion', pcId: pc }));
+  });
+  return out;
+}
+// The `owner` field of a sheet-list row: null for a sheet nobody holds, otherwise
+// { role, pcId, pcName } - "this is a PC" or "this belongs to <pcName>". The player's
+// own name is added for the DM only (withPlayer); the table sees characters, not who
+// plays them.
+function ownerLabel(owners, nameOf, npcId, withPlayer) {
+  const o = owners.get(slug(npcId));
+  if (!o) return null;
+  const out = { role: o.role, pcId: o.pcId, pcName: o.pcId ? (nameOf(o.pcId) || o.pcId) : '' };
+  if (withPlayer) out.player = o.player;
+  return out;
+}
 
 // A character sheet may be edited by the DM, or by any player it is assigned to.
 // The DM always retains full control of every sheet.
@@ -2767,13 +2878,14 @@ app.get('/api/whoami', (req, res) => {
     try {
       const p = currentPlayer(req);
       if (p) {
-        const ids = playerCharIds(p);
         player = {
           pid: p.pid, name: p.name,
-          // characterId stays the FIRST id so every existing reader keeps working;
-          // characterIds is the full list for anything that handles several.
-          characterId: ids[0] || '',
-          characterIds: ids
+          // characterId is the sheet their links open (the PC, when they have one);
+          // characterIds is everything they control; pcId is the PC alone - the one
+          // sheet that carries the once-a-level reroll.
+          characterId: playerMainId(p),
+          characterIds: playerCharIds(p),
+          pcId: playerPcId(p)
         };
       }
     } catch (_) {}
@@ -3379,13 +3491,17 @@ function partySummarySheet(s) {
 app.get('/api/npc-sheets', (req, res) => {
   const dm  = isDM(req);
   const all = listNpcSheets();
-  if (dm) return res.json({ isDM: true, sheets: all });
+  // Who each sheet belongs to: a player's PC, or a companion of that PC.
+  const owners = sheetOwners();
+  const names  = new Map(all.map(s => [slug(s.npcId), s.name || s.npcId]));
+  const nameOf = id => names.get(id) || '';
+  if (dm) return res.json({ isDM: true, sheets: all.map(s => ({ ...s, owner: ownerLabel(owners, nameOf, s.npcId, true) })) });
   // A player sees the whole party: their own character (editable) plus every other
   // party member as a read-only summary. The list is lightweight; details come from
   // /api/npc-sheet/:id (full for their own, summary for the rest).
   const p     = currentPlayer(req);
   const myIds = playerCharIds(p);
-  const myId  = myIds[0] || '';
+  const myId  = playerMainId(p);
   const sheets = all
     .filter(s => s.inParty || myIds.includes(slug(s.npcId)))
     // hp/hpMax ride along so a player's initiative rows show the party's HP the
@@ -3393,9 +3509,11 @@ app.get('/api/npc-sheets', (req, res) => {
     // meant to see — monster HP is filtered separately, in combatStateFor().
     // mine = every sheet this player controls, not only the first: each linked
     // sheet is fully theirs to edit.
-    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: myIds.includes(slug(s.npcId)), senses: s.senses || '', ac: s.ac || '', hp: s.hp || '', hpMax: s.hpMax || '' }));
-  // myCharacterId stays the first id for existing readers; myCharacterIds is the list.
-  res.json({ isDM: false, sheets, myCharacterId: myId, myCharacterIds: myIds });
+    // owner says whether a sheet is somebody's PC or belongs to one (no player names).
+    .map(s => ({ npcId: s.npcId, name: s.name, type: s.type, image: s.image, inParty: !!s.inParty, mine: myIds.includes(slug(s.npcId)), owner: ownerLabel(owners, nameOf, s.npcId, false), senses: s.senses || '', ac: s.ac || '', hp: s.hp || '', hpMax: s.hpMax || '' }));
+  // myCharacterId is the sheet their links open (the PC when they have one);
+  // myCharacterIds is everything they control; myPcId is the PC alone.
+  res.json({ isDM: false, sheets, myCharacterId: myId, myCharacterIds: myIds, myPcId: playerPcId(p) });
 });
 
 app.get('/api/npc-sheet/:id', (req, res) => {
@@ -3843,6 +3961,9 @@ app.delete('/api/npc-sheet/:id', dmOnly, (req, res) => {
   deleteFile(sheet?.image, IMAGES_DIR, 'npcimg_');
   (Array.isArray(sheet?.notes) ? sheet.notes : []).forEach(n => deleteFile(n.attachment && n.attachment.url, ATTACH_DIR, 'att_'));
   dbWrite('DELETE FROM npc_sheets WHERE npc_id = ?', [npcId]);
+  // A deleted sheet is nobody's any more - left in a player's list it would still
+  // count as their PC and keep the next character from taking that place.
+  releaseSheet(npcId);
   flush();
   broadcastNpc({ type: 'sheetDeleted', npcId });
   if (loc) broadcast(loc, { type: 'npcSheetUpdate' });
@@ -5838,16 +5959,9 @@ app.post('/api/npc-sheet/:id/assign', dmOnly, (req, res) => {
   const pid   = String((req.body && req.body.pid) || '');
   const p     = getPlayer(pid);
   if (!p) return res.status(404).json({ error: 'no such player' });
-  listPlayers().forEach(o => {
-    if (o.pid === pid) return;
-    const ids = charIdList(o.character_id);
-    if (!ids.includes(npcId)) return;
-    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?',
-           [charIdsToColumn(ids.filter(x => x !== npcId)), o.pid]);
-  });
-  const own = playerCharIds(p);
-  if (!own.includes(npcId)) own.push(npcId);
-  dbWrite('UPDATE players SET character_id = ? WHERE pid = ?', [charIdsToColumn(own), pid]);
+  // A character sheet handed to a player who has no PC becomes their PC; anything
+  // else arrives as a companion of the PC they have (setPlayerSheets).
+  setPlayerSheets(pid, playerCharIds(p).concat([npcId]));
   // NOTE: inParty is deliberately NOT set here.
   //
   // It used to be, on the reasoning that "a controlled character must be a party
@@ -5869,12 +5983,7 @@ app.post('/api/npc-sheet/:id/assign', dmOnly, (req, res) => {
 app.post('/api/npc-sheet/:id/unassign', dmOnly, (req, res) => {
   const npcId = slug(req.params.id);
   // Drop just THIS character from whoever holds it; their other sheets stay.
-  listPlayers().forEach(o => {
-    const ids = charIdList(o.character_id);
-    if (!ids.includes(npcId)) return;
-    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?',
-           [charIdsToColumn(ids.filter(x => x !== npcId)), o.pid]);
-  });
+  releaseSheet(npcId);
   flush();
   broadcastNpc({ type: 'assignmentUpdate', npcId });
   res.json({ ok: true });
@@ -5886,10 +5995,13 @@ function publicPlayer(p) {
   return {
     pid: p.pid, name: p.name,
     discordChannel: p.discord_channel, discordTarget: p.discord_target,
-    // characterId is the FIRST linked sheet — what their invite link opens, and what
-    // every existing reader of this field expects. characterIds is the whole list.
-    characterId: playerCharIds(p)[0] || '',
+    // characterId is the sheet their links open (the PC, when they have one);
+    // characterIds is everything they control. pcId is their one player character
+    // and companionIds the sheets that belong to it.
+    characterId: playerMainId(p),
     characterIds: playerCharIds(p),
+    pcId: playerPcId(p),
+    companionIds: playerCharIds(p).filter(id => id !== playerPcId(p)),
     lastSeen: p.last_seen, created: p.created,
     online: (onlinePlayers.get(p.pid) || 0) > 0,
     link: buildPlayerLink(p.token),        // characters (NPC tool)
@@ -5938,10 +6050,14 @@ app.post('/api/players/send-links', dmOnly, (req, res) => {
     // assigned, still send the map link and a note rather than a bare NPC-tool link.
     // A player may hold several sheets, so each one gets its own line and can be
     // opened directly rather than having to be hunted for inside the tool.
-    const charIds = playerCharIds(p);
-    const charLine = charIds.length
-      ? `\n\nyour character${charIds.length > 1 ? 's' : ''}:\n` +
-        charIds.map(id => buildPlayerLink(p.token, id)).join('\n')
+    // The PC comes first under its own heading; what belongs to it follows.
+    const pcId = playerPcId(p);
+    const companions = playerCharIds(p).filter(id => id !== pcId);
+    const charLine = (pcId || companions.length)
+      ? (pcId ? `\n\nyour character:\n${buildPlayerLink(p.token, pcId)}` : '') +
+        (companions.length
+          ? `\n\nyour companion${companions.length > 1 ? 's' : ''}:\n` + companions.map(id => buildPlayerLink(p.token, id)).join('\n')
+          : '')
       : `\n\n(no character assigned to you yet — ask the DM)`;
     discordOutbox.push({
       id: Date.now() + '-' + (++_dcSeq),
@@ -5966,9 +6082,15 @@ app.post('/api/players/:pid', dmOnly, (req, res) => {
   // whatever arrives is normalised, de-duplicated and slugged before it is stored.
   const rawIds = (b.characterIds !== undefined) ? b.characterIds
                : (b.characterId  !== undefined) ? b.characterId : undefined;
-  if (rawIds !== undefined) {
-    const ids = charIdsToColumn(Array.isArray(rawIds) ? rawIds.map(String) : [String(rawIds)]);
-    dbWrite('UPDATE players SET character_id = ? WHERE pid = ?', [ids, p.pid]);
+  // pcId names the player's one PC ('' = none). It may come alone, or with the list.
+  const wantPc = (b.pcId !== undefined) ? String(b.pcId) : undefined;
+  if (rawIds !== undefined || wantPc !== undefined) {
+    const ids = (rawIds === undefined) ? playerCharIds(p)
+              : charIdList((Array.isArray(rawIds) ? rawIds.map(String) : [String(rawIds)]).join(','));
+    const done = setPlayerSheets(p.pid, ids, wantPc);
+    if (done && done.error) { flush(); return res.status(400).json({ error: done.error }); }
+    // Every open NPC tool re-reads who holds what (the DM's markers).
+    broadcastNpc({ type: 'assignmentUpdate' });
   }
   flush();
   res.json({ ok: true, player: publicPlayer(getPlayer(p.pid)) });

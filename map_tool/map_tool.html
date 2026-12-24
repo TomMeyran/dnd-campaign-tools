@@ -3146,7 +3146,7 @@ function placeParty() {
 // translate-glide model: the mover drags locally (no network); on drop we snap to a hex
 // cell and POST /api/tokens/move once; other viewers animate a single GPU transform.
 let tokenPool = [];                 // [{id,npcId,name,image,defaultSizeHexes}]
-let _myCharacterId = '';            // this player's FIRST assigned character npcId ('' for DM/anon)
+let _myCharacterId = '';            // the sheet this player's links open: their PC when they have one ('' for DM/anon)
 let _myCharacterIds = [];           // every sheet this player controls — all are equally theirs
 let _myPid = '';                    // this player's pid ('' for DM/anon) — owns their lights
 
@@ -8806,7 +8806,8 @@ function build() {
 }
 
 // The town map tool hosts BOTH shared combat panels: INITIATIVE (round tracker, DM
-// controls) and ATTACKS (player = own char's attacks; DM = active combatant's).
+// controls) and ATTACKS (player = the attacks window of their own sheet, framed from the
+// character sheet; DM = a row for every NPC and monster in the order).
 function setupCombatAttacksPanel() {
   fetch('/api/whoami').then(r => r.json()).catch(() => ({})).then(auth => {
     window.CombatPanel = { config: {

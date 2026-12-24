@@ -729,6 +729,15 @@ button.loc-link:disabled { color: var(--ink-faint); cursor: wait; }
   font-size: 0.85rem; line-height: 1; padding: 0 3px;
 }
 .plk-chip-x:hover { color: #ff9c9c; }
+/* The player's one PC: a gold chip with a ★. A character sheet that belongs to the PC
+   carries a hollow ☆ that makes it the PC instead. */
+.plk-chip-pc { background: #3a2f10; border-color: #b8902a; color: #f3dd9a; }
+.plk-chip-star { color: #e6b84f; font-size: 0.72rem; line-height: 1; margin-left: -3px; }
+.plk-chip-mkpc {
+  background: none; border: none; color: #7d8590; cursor: url('/art/link.cur'), pointer;
+  font-size: 0.74rem; line-height: 1; padding: 0 1px 0 0; margin-left: -4px;
+}
+.plk-chip-mkpc:hover { color: #e6b84f; }
 .plk-none { font-size: 0.7rem; font-style: italic; color: #6e7681; }
 /* Search-to-add. The results hang BELOW the input without pushing the table around,
    so the row keeps its height whether the list is open or not. */

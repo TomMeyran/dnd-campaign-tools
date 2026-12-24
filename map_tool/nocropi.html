@@ -1386,9 +1386,17 @@ function renderPlayerRoster() {
   // Adding one is a SEARCH, not a list to scroll: at 47 sheets (and growing) picking
   // "Mira" out of a dropdown means hunting, while typing "mir" is instant. Nothing is
   // listed until something is typed, so the row stays quiet.
+  //
+  // ONE of them is the player's own character (the PC); the others belong to it — a
+  // mount, a familiar, an NPC ally. The PC's chip comes first, in gold with a ★. A
+  // character sheet among the others carries a ☆ that makes IT the PC instead; a
+  // monster never can be one. The server keeps the rule (see "one PC per player" in
+  // server.js): a character given to a player with no PC becomes their PC without
+  // being asked, everything else arrives as belonging to the PC they have.
   // npcId -> display name, for labelling the chips.
+  const sheetOf = id => _plkSheets.find(x => x.npcId === id);
   const nameOf = id => {
-    const s = _plkSheets.find(x => x.npcId === id);
+    const s = sheetOf(id);
     return s ? (s.name || s.npcId) : id;
   };
 
@@ -1406,7 +1414,10 @@ function renderPlayerRoster() {
       <td style="white-space:nowrap"><button type="button" class="plk-mini plk-regen" title="New link (revoke old)">↻</button> <button type="button" class="plk-mini danger plk-del" title="Remove">✕</button></td>`;
     // One chip per linked sheet, each with an ✕ that unlinks just that one. Only
     // the sheets this player actually holds appear here.
-    const _ids = Array.isArray(p.characterIds) ? p.characterIds : (p.characterId ? [p.characterId] : []);
+    const _all = Array.isArray(p.characterIds) ? p.characterIds : (p.characterId ? [p.characterId] : []);
+    const _pc  = p.pcId || '';
+    // The PC first, then what belongs to it, in the order it was linked.
+    const _ids = _all.filter(v => v === _pc).concat(_all.filter(v => v !== _pc));
     const chips = tr.querySelector('.plk-chips');
     const paintChips = ids => {
       chips.innerHTML = '';
@@ -1418,8 +1429,23 @@ function renderPlayerRoster() {
         return;
       }
       ids.forEach(id => {
+        const isPc = id === _pc;
         const chip = document.createElement('span');
-        chip.className = 'plk-chip';
+        chip.className = 'plk-chip' + (isPc ? ' plk-chip-pc' : '');
+        chip.title = isPc ? 'Player character — the one sheet that is ' + (p.name || 'this player') + '’s own'
+                          : 'Belongs to ' + (_pc ? nameOf(_pc) : (p.name || 'this player') + ' (no PC yet)');
+        if (isPc) {
+          const star = document.createElement('span');
+          star.className = 'plk-chip-star'; star.textContent = '★';
+          chip.appendChild(star);
+        } else if ((sheetOf(id) || {}).type !== 'monster') {
+          // A character sheet that belongs to the PC: one click makes it the PC.
+          const mk = document.createElement('button');
+          mk.type = 'button'; mk.className = 'plk-chip-mkpc'; mk.textContent = '☆';
+          mk.title = 'Make ' + nameOf(id) + ' the player character' + (_pc ? ' (' + nameOf(_pc) + ' then belongs to it)' : '');
+          mk.addEventListener('click', () => updatePlayer(p.pid, { pcId: id }).then(loadPlayerRoster));
+          chip.appendChild(mk);
+        }
         const label = document.createElement('span');
         label.textContent = nameOf(id);
         const x = document.createElement('button');
@@ -1461,7 +1487,12 @@ function renderPlayerRoster() {
           nm.textContent = s.name || s.npcId;
           const kind = document.createElement('span');
           kind.className = 'plk-result-kind';
-          kind.textContent = s.type === 'monster' ? 'monster' : 'character';
+          // What it is, what it would become here, and whom it would be taken from
+          // (a sheet has one owner).
+          const becomes = (s.type !== 'monster' && !_pc) ? 'becomes the PC'
+                        : (_pc ? 'will belong to ' + nameOf(_pc) : 'no PC yet');
+          const held = s.owner && s.owner.player ? ' · now ' + s.owner.player + '’s' : '';
+          kind.textContent = (s.type === 'monster' ? 'monster' : 'character') + ' · ' + becomes + held;
           hit.append(nm, kind);
           // mousedown, not click: the input's blur would tear the list down first.
           hit.addEventListener('mousedown', ev => {
@@ -1746,7 +1777,7 @@ if (window.caches) { caches.keys().then(ks => ks.forEach(k => caches.delete(k)))
     <div class="plk-body">
       <div class="plk-status" id="plkStatus"></div>
       <table class="plk-table">
-        <thead><tr><th></th><th>Name</th><th>Channel ID</th><th>Discord ID</th><th>Controls</th><th>Copy Link</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Name</th><th>Channel ID</th><th>Discord ID</th><th title="★ the player's own character · the rest belong to it">PC + what belongs to it</th><th>Copy Link</th><th></th></tr></thead>
         <tbody id="plkRows"></tbody>
       </table>
       <button type="button" class="plk-mini" id="plkAdd" style="margin-top:10px">+ Add player</button>

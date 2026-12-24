@@ -45,11 +45,15 @@ configuration and no real campaign data.
   equipment with containers and ammunition, and a "Choices" window for the picks
   each level brings. Monster stat blocks have clickable saves, attacks and
   repeating action lists. Every roll on a sheet is one click.
-- **Players** — each player gets a private link, can be given one or more sheets
-  to control (a familiar or a mount as well), and sees only what the DM has
-  revealed. The server checks every permission; the pages only mirror it.
+- **Players** — each player gets a private link and one player character; further
+  sheets they control (a familiar, a mount) are listed as belonging to it. A
+  player sees only what the DM has revealed. The server checks every permission;
+  the pages only mirror it.
 - **Combat tracker** — an initiative panel and an attacks panel docked in every
-  tool, with monster groups, hit points and conditions kept in step for all.
+  tool, with monster groups, hit points and conditions kept in step for all. On
+  the map the attacks panel shows the sheet's own attacks window, so spell slots
+  and upcasting, Metamagic, smites, Sneak Attack, ammunition and conditions work
+  there exactly as on the sheet; monsters keep light quick cards.
 - **Database edit tool** — forms for custom weapons, armour, items, spells,
   classes, feats, monsters and races, plus a grid editor for the raw tables.
 - **Shared dice roller** — d20 checks with advantage/disadvantage and damage
@@ -122,7 +126,7 @@ npm test             # every test file in test/
 npm test -- dice     # only the files whose name contains "dice"
 ```
 
-About 430 tests, in two kinds:
+About 470 tests, in two kinds:
 
 - **Unit tests** (`test/*.test.js`) — the rules arithmetic of the sheet, the dice,
   the combat panel, map geometry, the server's own rules (permissions, the

@@ -232,6 +232,22 @@
                   <span class="insp-die"><input type="number" class="cs-input" data-cs="inspD10" min="0" placeholder="0"><button type="button" class="insp-btn" data-insp="inspD10" data-sides="10">d10</button></span>
                   <span class="insp-die"><input type="number" class="cs-input" data-cs="inspD12" min="0" placeholder="0"><button type="button" class="insp-btn" data-insp="inspD12" data-sides="12">d12</button></span>
                   <span class="insp-die"><input type="number" class="cs-input" data-cs="inspD20" min="0" placeholder="0"><button type="button" class="insp-btn" data-insp="inspD20" data-sides="20">d20</button></span>
+                  <!-- The once-a-level reroll of a player's PC: a golden d20 that turns
+                       grey when spent (see LEVEL REROLL). Hidden on every other sheet.
+                       The hidden field holds the level it was spent at. -->
+                  <span class="lvl-reroll-wrap" id="levelRerollWrap" style="display:none">
+                    <input type="hidden" data-cs="levelRerollUsedAt">
+                    <button type="button" class="lvl-reroll" id="levelRerollBtn" aria-label="Level reroll">
+                      <svg viewBox="0 0 40 40" aria-hidden="true">
+                        <defs><linearGradient id="lvlRerollGold" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0" stop-color="#fff3b0"/><stop offset="0.45" stop-color="#e6b93f"/><stop offset="1" stop-color="#9a6a0c"/>
+                        </linearGradient></defs>
+                        <polygon class="lr-body" points="20,2 35.6,11 35.6,29 20,38 4.4,29 4.4,11" fill="url(#lvlRerollGold)"/>
+                        <path class="lr-edges" d="M20 2 L20 10 M4.4 11 L20 10 L35.6 11 M20 10 L9.6 27.5 L30.4 27.5 Z M4.4 11 L9.6 27.5 L4.4 29 M35.6 11 L30.4 27.5 L35.6 29 M9.6 27.5 L20 38 L30.4 27.5"/>
+                        <text x="20" y="24.4" text-anchor="middle">20</text>
+                      </svg>
+                    </button>
+                  </span>
                 </div>
                 <!-- A Bardic Inspiration die given by a bard lands here (server-owned:
                      charData.bardicInsp), marked with its size, giver and duration. -->
@@ -717,11 +733,18 @@ window.addEventListener('unhandledrejection', e => {
 'use strict';
 
 // ─── STATE ───────────────────────────────────────────────────────────────────
+// ?embed=attacks: this page is shown inside the map tool's ATTACKS window (combat-panel.js)
+// as nothing but its own attacks window. The whole sheet still loads, unseen: the window's
+// buttons ARE the sheet's rules (slots, Metamagic, smite, arrows, conditions), so there is
+// one implementation of them and the map tool cannot drift away from the sheet.
+const EMBED_ATTACKS = new URLSearchParams(location.search).get('embed') === 'attacks';
+if (EMBED_ATTACKS) document.documentElement.classList.add('embed-attacks');
+
 let IS_DM            = false;
-let MY_CHARACTER_ID  = '';   // the FIRST character this player controls (players only)
+let MY_CHARACTER_ID  = '';   // the sheet this player's links open: their PC when they have one (players only)
 let MY_CHARACTER_IDS = [];   // every sheet they control — each is equally editable
 let playersRoster    = [];   // DM: the player roster (from /api/players), for assignment UI
-let assignedByNpc    = {};   // DM: map npcId -> { pid, name } of the player controlling it
+let assignedByNpc    = {};   // DM: map npcId -> { pid, name, pc, pcName } — who holds it, and whether it is their PC
 let currentNpcId     = null;
 let currentSheet     = null;
 let currentReadOnly  = false;  // true when a player is viewing a teammate's read-only summary
@@ -941,6 +964,7 @@ async function loadSidebar() {
   }
   allSheets = data.sheets || [];
   refreshSidebar();
+  refreshLevelReroll();   // whether the open sheet is a player's PC comes with this list
   // If a DM ends up with an empty list, show WHY right in the sidebar (no console needed).
   if (IS_DM && allSheets.length === 0) {
     console.warn('[npc-tool] DM sidebar empty. /api/npc-sheets returned:', data);
@@ -958,6 +982,34 @@ async function loadSidebar() {
   }
 }
 
+// The small line under a name in the sidebar: what the sheet is, and whose. A player's
+// PC says so; whatever belongs to a PC names it ("Monster · belongs to Mira").
+function sheetKindLine(s) {
+  const kind = s.type === 'monster' ? 'Monster' : 'Character';
+  const o = s.owner;
+  if (!o) return kind;
+  if (o.role === 'pc') return 'Player Character';
+  return kind + ' · belongs to ' + (o.pcName || o.player || 'a player');
+}
+
+// Party order: each player's PC with what belongs to it straight underneath, then the
+// party members nobody plays. Returns [{ sheet, under }], under = listed below its PC.
+// A companion whose PC is not in the list stands with the rest (its line still says
+// whose it is).
+function partyOrder(sheets) {
+  const byName = (a, b) => (a.name || a.npcId).localeCompare(b.name || b.npcId);
+  const pcs   = sheets.filter(s => s.owner && s.owner.role === 'pc').sort(byName);
+  const pcIds = new Set(pcs.map(s => s.npcId));
+  const under = s => !!(s.owner && s.owner.role === 'companion' && pcIds.has(s.owner.pcId));
+  const out = [];
+  pcs.forEach(pc => {
+    out.push({ sheet: pc, under: false });
+    sheets.filter(s => under(s) && s.owner.pcId === pc.npcId).sort(byName).forEach(s => out.push({ sheet: s, under: true }));
+  });
+  sheets.filter(s => !pcIds.has(s.npcId) && !under(s)).sort(byName).forEach(s => out.push({ sheet: s, under: false }));
+  return out;
+}
+
 function makeNpcBtn(s) {
   const btn = document.createElement('button');
   btn.className = 'npc-btn' + (s.npcId === currentNpcId ? ' active' : '');
@@ -966,21 +1018,20 @@ function makeNpcBtn(s) {
     ? `<img class="npc-btn-img" src="${escHtml(s.image)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
       + `<div class="npc-btn-placeholder" style="display:none">⚔</div>`
     : `<div class="npc-btn-placeholder">⚔</div>`;
-  btn.innerHTML = `${imgHtml}<span class="npc-btn-info"><span class="npc-btn-name">${escHtml(s.name || s.npcId)}</span><span class="npc-btn-type">${s.type === 'monster' ? 'Monster' : 'Character'}</span></span>`;
-  // DM: mark EVERY sheet a player controls, wherever it appears in the sidebar.
-  // The 🐲 used to be added only inside the Party group, which was fine while only
-  // party characters could be assigned — but an NPC ally or a companion beast lives
-  // in a location group, so its owner was invisible from the list.
-  if (IS_DM) {
-    const owner = assignedByNpc[s.npcId];
-    if (owner) {
-      const info = btn.querySelector('.npc-btn-info') || btn;
-      const dragon = document.createElement('span');
-      dragon.className = 'party-owned-dragon';
-      dragon.textContent = '🐲';
-      dragon.title = 'Controlled by ' + (owner.name || 'a player');
-      info.appendChild(dragon);
-    }
+  btn.innerHTML = `${imgHtml}<span class="npc-btn-info"><span class="npc-btn-name">${escHtml(s.name || s.npcId)}</span><span class="npc-btn-type">${escHtml(sheetKindLine(s))}</span></span>`;
+  // DM: mark EVERY sheet a player holds, wherever it appears in the sidebar — 🐲 on a
+  // player's PC, 🐾 on what belongs to one. (An NPC ally or a companion beast lives in
+  // a location group, so its owner would otherwise be invisible from the list.)
+  // s.owner comes with the sheet list, so the mark and the line above always agree.
+  if (IS_DM && s.owner) {
+    const info = btn.querySelector('.npc-btn-info') || btn;
+    const pc   = s.owner.role === 'pc';
+    const mark = document.createElement('span');
+    mark.className = 'party-owned-dragon';
+    mark.textContent = pc ? '🐲' : '🐾';
+    mark.title = pc ? 'PC of ' + (s.owner.player || 'a player')
+                    : 'Belongs to ' + (s.owner.pcName || 'a player with no PC yet') + ' — controlled by ' + (s.owner.player || 'a player');
+    info.appendChild(mark);
   }
   btn.onclick = () => selectNpc(s.npcId);
   return btn;
@@ -1066,15 +1117,26 @@ async function loadAssignments() {
     // to them — not just the first. Without this a second or third linked sheet
     // showed as unassigned and the DM was offered a "Give to player" box for a
     // character somebody already controls.
+    // pc marks the one sheet that is the player's own character; the others belong to
+    // it, and pcName is what they are said to belong to.
     playersRoster.forEach(p => {
       const ids = Array.isArray(p.characterIds) ? p.characterIds
                 : (p.characterId ? [p.characterId] : []);
-      ids.forEach(id => { assignedByNpc[id] = { pid: p.pid, name: p.name }; });
+      const pcName = p.pcId ? sheetNameOf(p.pcId) : '';
+      ids.forEach(id => { assignedByNpc[id] = { pid: p.pid, name: p.name, pc: id === p.pcId, pcName }; });
     });
   } catch (_) { playersRoster = []; assignedByNpc = {}; }
 }
 
+// A sheet's name from the sidebar list (its id when the list does not hold it).
+function sheetNameOf(npcId) {
+  const s = allSheets.find(x => x.npcId === npcId);
+  return s ? (s.name || s.npcId) : npcId;
+}
+
 // DM control on the open character: assign a player to it, or remove the assignment.
+// It also says WHAT the sheet is to that player: their PC, or something that belongs
+// to their PC — and a character sheet that merely belongs can be made the PC here.
 // DM only, on any sheet with an id. MONSTERS INCLUDED: a player may be given a
 // familiar, an animal companion, a summon or a mount, and all of those are monster
 // sheets. Restricting this to characters meant the only way to hand one over was the
@@ -1087,14 +1149,29 @@ function renderAssignControl() {
   if (!IS_DM || !currentNpcId) { el.style.display = 'none'; el.innerHTML = ''; return; }
   el.style.display = 'inline-flex';
   el.innerHTML = '';
-  const owner = assignedByNpc[currentNpcId];
+  const owner  = assignedByNpc[currentNpcId];
+  const isChar = !currentSheet || currentSheet.type !== 'monster';
   if (owner) {
-    const dragon = document.createElement('span'); dragon.className = 'party-owned-dragon'; dragon.textContent = '🐲';
-    const label  = document.createElement('span'); label.innerHTML = ' Controlled by <b>' + escHtml(owner.name || 'player') + '</b>';
+    const dragon = document.createElement('span'); dragon.className = 'party-owned-dragon'; dragon.textContent = owner.pc ? '🐲' : '🐾';
+    const label  = document.createElement('span');
+    label.innerHTML = owner.pc
+      ? ' PC of <b>' + escHtml(owner.name || 'player') + '</b>'
+      : ' Belongs to <b>' + escHtml(owner.pcName || 'no PC yet') + '</b> (' + escHtml(owner.name || 'player') + ')';
+    el.append(dragon, label);
+    // Only a character sheet can be a PC; the PC it replaces stays with the player
+    // as one more sheet that belongs to the new one.
+    if (!owner.pc && isChar) {
+      const make = document.createElement('button');
+      make.type = 'button'; make.className = 'assign-pc-btn'; make.textContent = 'make PC';
+      make.title = 'Make this the player character of ' + (owner.name || 'this player') +
+                   (owner.pcName ? ' (' + owner.pcName + ' then belongs to it)' : '');
+      make.addEventListener('click', () => makeCurrentPc(owner.pid));
+      el.append(make);
+    }
     const remove = document.createElement('button');
     remove.type = 'button'; remove.className = 'assign-remove-btn'; remove.textContent = '✕'; remove.title = 'Remove player control';
     remove.addEventListener('click', unassignCurrent);
-    el.append(dragon, label, remove);
+    el.append(remove);
   } else if (playersRoster.length) {
     const label = document.createElement('span'); label.textContent = 'Give to player: ';
     const sel = document.createElement('select'); sel.className = 'assign-select';
@@ -1105,8 +1182,12 @@ function renderAssignControl() {
         // "character": what they hold may be a monster (a familiar, a companion,
         // a mount), and calling that a character would misdescribe it.
         const n = Array.isArray(p.characterIds) ? p.characterIds.length : (p.characterId ? 1 : 0);
-        const note = n === 0 ? '' : (n === 1 ? ' (has 1 sheet)' : ' (has ' + n + ' sheets)');
-        return `<option value="${escHtml(p.pid)}">${escHtml(p.name || p.pid)}${note}</option>`;
+        // What the sheet would BE to them: a character sheet given to a player with no
+        // PC becomes that PC; anything else joins what belongs to the PC they have.
+        const as = p.pcId ? 'will belong to ' + sheetNameOf(p.pcId)
+                 : isChar ? 'as their PC'
+                 : (n === 0 ? 'no PC yet' : 'has ' + n + (n === 1 ? ' sheet' : ' sheets') + ', no PC yet');
+        return `<option value="${escHtml(p.pid)}">${escHtml(p.name || p.pid)} — ${escHtml(as)}</option>`;
       }).join('');
     sel.addEventListener('change', () => { if (sel.value) assignCurrent(sel.value); });
     el.append(label, sel);
@@ -1121,15 +1202,37 @@ function assignCurrent(pid) {
   if (!IS_DM || !currentNpcId) return;
   fetch(`/api/npc-sheet/${currentNpcId}/assign`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid }) })
     .then(r => r.ok ? r.json() : null)
-    .then(() => loadAssignments().then(() => { renderAssignControl(); refreshSidebar(); }))
+    .then(reloadAssignments)
     .catch(() => {});
 }
 function unassignCurrent() {
   if (!IS_DM || !currentNpcId) return;
   fetch(`/api/npc-sheet/${currentNpcId}/unassign`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     .then(r => r.ok ? r.json() : null)
-    .then(() => loadAssignments().then(() => { renderAssignControl(); refreshSidebar(); }))
+    .then(reloadAssignments)
     .catch(() => {});
+}
+// Make the open sheet the player's one PC (it must already be theirs).
+function makeCurrentPc(pid) {
+  if (!IS_DM || !currentNpcId) return;
+  fetch(`/api/players/${encodeURIComponent(pid)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pcId: currentNpcId }) })
+    .then(r => r.ok ? r.json() : r.json().then(d => { flashNotice((d && d.error) || 'Could not make this the PC'); }))
+    .then(reloadAssignments)
+    .catch(() => {});
+}
+// Who holds what has changed: the sheet list carries each sheet's owner, so it is read
+// again along with the roster, then everything that shows ownership is repainted.
+function reloadAssignments() {
+  return loadSidebar().then(loadAssignments).then(() => { renderAssignControl(); refreshLevelReroll(); });
+}
+// A player's own sheets changed while they were online (the DM gave or took one).
+async function refreshMyIdentity() {
+  const who = await fetch('/api/whoami', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+  if (!who || !who.player) return;
+  MY_CHARACTER_ID  = who.player.characterId || '';
+  MY_CHARACTER_IDS = Array.isArray(who.player.characterIds) ? who.player.characterIds.slice()
+                   : (MY_CHARACTER_ID ? [MY_CHARACTER_ID] : []);
+  await loadSidebar();
 }
 
 // A player's OWN extra sheets — the ones they control that are not party members
@@ -1190,11 +1293,11 @@ function renderPartyGroup(list, partySheets) {
     empty.textContent = IS_DM ? 'No party members — tick "In Party" on a character.' : 'No party members yet.';
     content.appendChild(empty);
   } else {
-    partySheets
-      .slice()
-      .sort((a, b) => (a.name || a.npcId).localeCompare(b.name || b.npcId))
-      .forEach(s => {
+    // Each PC first, with what belongs to it set in underneath; then everyone else.
+    partyOrder(partySheets)
+      .forEach(({ sheet: s, under }) => {
         const btn = makeNpcBtn(s);
+        if (under) btn.classList.add('npc-btn-under');
         const info = btn.querySelector('.npc-btn-info') || btn;
         // Party members live only in this section, so show each one's location here.
         const rawLoc = s.location || '';
@@ -1409,7 +1512,11 @@ function showReadOnlyView(sheet) {
   document.getElementById('sheetArea').style.display  = 'none';
   document.getElementById('readOnlyView').style.display = '';
   document.getElementById('roName').textContent  = sheet.name || 'Unnamed';
-  document.getElementById('roClass').textContent = sheet.classLevel || (sheet.type === 'monster' ? 'Monster' : 'Character');
+  // A teammate's mount or ally says whose it is, as its line in the sidebar does.
+  const roRow = allSheets.find(s => s.npcId === sheet.npcId);
+  const roOwn = roRow && roRow.owner && roRow.owner.role === 'companion' && roRow.owner.pcName
+    ? ' · belongs to ' + roRow.owner.pcName : '';
+  document.getElementById('roClass').textContent = (sheet.classLevel || (sheet.type === 'monster' ? 'Monster' : 'Character')) + roOwn;
   const img = document.getElementById('roImage');
   const ph  = document.getElementById('roImagePlaceholder');
   if (sheet.image) { img.src = sheet.image; img.style.display = ''; ph.style.display = 'none'; }
@@ -3674,6 +3781,7 @@ function getSubclassFeatureEntries(c) {
 
 const _afOpen = new Set();   // feature tiles whose full text is open ("<class>:<label>")
 function renderClassFeatures(classes) {
+  refreshLevelReroll();   // a level gained in any class brings the reroll back
   // Level drives the point maximum and how many Metamagic options are known, so a
   // class or level edit has to repaint the panel (and may reveal/hide it entirely).
   if (typeof renderSorceryPanel === 'function') setTimeout(renderSorceryPanel, 0);
@@ -3943,6 +4051,14 @@ function openFeaturePop(anchor) {
   pop.style.left = Math.max(6, Math.min(window.innerWidth - 300, r.left)) + window.scrollX + 'px';
   pop.style.top  = (r.bottom + 4 + window.scrollY) + 'px';
   _afPop = pop;
+  // Inside the map tool's frame there is nothing to scroll to: once the caller has
+  // filled the popover, pull it back inside the frame.
+  if (EMBED_ATTACKS) requestAnimationFrame(() => {
+    if (_afPop !== pop) return;
+    const pr = pop.getBoundingClientRect();
+    if (pr.bottom > window.innerHeight - 4) pop.style.top  = Math.max(4, window.innerHeight - pr.height - 4) + window.scrollY + 'px';
+    if (pr.right  > window.innerWidth  - 4) pop.style.left = Math.max(4, window.innerWidth  - pr.width  - 4) + window.scrollX + 'px';
+  });
   const outside = ev => {
     if (_afPop !== pop) { document.removeEventListener('mousedown', outside); return; }
     if (!pop.contains(ev.target) && ev.target !== anchor) { closeFeaturePop(); document.removeEventListener('mousedown', outside); }
@@ -4810,6 +4926,7 @@ function wireRollTriggers() {
   wireInitiative();
   wireRestButtons();
   wireInspirationDice();
+  wireLevelReroll();
   wireDeathSaves();
   wireConcentration();
   wireConditions();
@@ -4956,6 +5073,73 @@ function wireInspirationDice() {
     inp.addEventListener('input', refreshInspButtons);
   });
   refreshInspButtons();
+}
+
+// ── LEVEL REROLL ─────────────────────────────────────────────────────────────
+// House rule (2026-12-24): a PLAYER CHARACTER may reroll once per character level.
+// The golden d20 beside the Inspiration Dice is that reroll: clicking it spends it (it
+// turns grey), and it comes back only when the character's total level rises — a level
+// in any class counts. Only a player's PC has it: not what belongs to that PC (a mount,
+// a familiar, an ally), and not an NPC or monster that travels with the party.
+//
+// Stored as charData.levelRerollUsedAt = the total level it was spent at ('' = not
+// spent), in a hidden [data-cs] field, so it loads, saves and syncs like every other
+// field. Keeping the LEVEL rather than a yes/no is what makes the return automatic,
+// and a level taken off and put back does not hand the reroll out twice.
+
+// Is the open sheet a player's own character? The sheet list says so (owner.role).
+function isPcSheet(npcId) {
+  const s = allSheets.find(x => x.npcId === npcId);
+  return !!(s && s.owner && s.owner.role === 'pc');
+}
+function totalCharLevel() {
+  return classRowsData().reduce((sum, c) => sum + (c.level || 0), 0);
+}
+// Pure: is the reroll spent, for a character now at `level`?
+function levelRerollSpent(usedAt, level) {
+  const at = parseInt(usedAt, 10);
+  return Number.isFinite(at) && level <= at;
+}
+
+// Show the d20 on a PC only, gold or grey. Called when a sheet loads, when a class row
+// changes (renderClassFeatures) and when the sheet list arrives (who is a PC).
+function refreshLevelReroll() {
+  const wrap = document.getElementById('levelRerollWrap');
+  const btn  = document.getElementById('levelRerollBtn');
+  if (!wrap || !btn) return;
+  const show = !!currentNpcId && isPcSheet(currentNpcId);
+  wrap.style.display = show ? '' : 'none';
+  if (!show) return;
+  const field = document.querySelector('[data-cs="levelRerollUsedAt"]');
+  const spent = levelRerollSpent(field ? field.value : '', totalCharLevel());
+  btn.classList.toggle('spent', spent);
+  btn.setAttribute('aria-pressed', spent ? 'true' : 'false');
+  btn.title = spent
+    ? 'Level reroll: used. It comes back when the character gains a level.' + (IS_DM ? ' (DM: click to give it back.)' : '')
+    : 'Level reroll: one reroll per character level. Click it when you use it.';
+}
+
+function wireLevelReroll() {
+  const btn = document.getElementById('levelRerollBtn');
+  if (!btn || btn._wired) return; btn._wired = true;
+  btn.addEventListener('click', () => {
+    if (!canEditCurrent() || !isPcSheet(currentNpcId)) return;
+    const field = document.querySelector('[data-cs="levelRerollUsedAt"]');
+    if (!field) return;
+    const level = totalCharLevel();
+    if (levelRerollSpent(field.value, level)) {
+      // Spent stays spent until the next level. Only the DM may hand it back (a
+      // misclick); for a player the grey die does nothing.
+      if (!IS_DM) return;
+      field.value = '';
+      if (window.DiceRoll) DiceRoll.emit({ who: rollActorName(), action: 'Level Reroll — given back by the DM', total: '—', detail: '', extra: '' });
+    } else {
+      field.value = String(level);
+      if (window.DiceRoll) DiceRoll.emit({ who: rollActorName(), action: 'Level Reroll', total: '—', detail: '', extra: 'once per level · returns at level ' + (level + 1) });
+    }
+    refreshLevelReroll();
+    debouncedSave();                            // the spend has to survive a reload
+  });
 }
 
 // Rest buttons. Whoever may edit the sheet gets the Rest window (see restPlan): it lists
@@ -5134,6 +5318,7 @@ function setConcentration(next, opts) {
     DiceRoll.emit({ who: rollActorName(), action: 'Concentration', total: '◉', detail: old.spell + ' ends',
                     extra: o.why || (next ? 'now concentrating on ' + next.spell : null) });
   renderConcentration();
+  renderAttackMechanics();   // the ATTACKS window says what is being held, too
   debouncedSave();
 }
 function concMarkTitle(held) {
@@ -5922,6 +6107,10 @@ function renderSorceryPanel() {
                        '<input data-cs="sorcAdeptUsed" type="number" min="0">' +
                        '<input data-cs="metamagicPicks" type="text">';
     host.appendChild(hidden);
+    // These three are made after wireAllInputs() has run, so they are wired here. Without
+    // it a point spent on a cantrip (Twinned Fire Bolt: no slot goes with it) changed the
+    // sheet on screen and nothing else — a reload gave the point back.
+    hidden.querySelectorAll('[data-cs]').forEach(el => el.addEventListener('input', debouncedSave));
     const cd = currentSheet && currentSheet.charData;
     if (cd) hidden.querySelectorAll('[data-cs]').forEach(el => { el.value = cd[el.dataset.cs] ?? ''; });
   }
@@ -6059,13 +6248,26 @@ function mmPicked() {
 function mmIsPicked(id) { const m = mmPicked(); return !!(m && m.id === id); }
 function clearMetamagic() { _mmSel = null; renderSorceryBar(); }
 
+// The bar is drawn in every host on the page — the Attacks & Spellcasting card and the
+// ATTACKS window — from the one pick (_mmSel), so the two always show the same thing.
+function sorceryBarHosts() { return Array.from(document.querySelectorAll('#sorceryBar, .atk-mech-mm')); }
+// Where an after-the-roll offer opens when the button that was clicked is gone: the
+// menu the user can see (the window's while it is open, else the card's).
+function mmAnchor() {
+  return document.querySelector('#atk-panel:not(.atk-collapsed) .atk-mech-mm .mm-select') ||
+         document.querySelector('#sorceryBar .mm-select') || document.body;
+}
 function renderSorceryBar() {
-  const host = document.getElementById('sorceryBar');
-  if (!host) return;
+  const hosts = sorceryBarHosts();
+  if (!hosts.length) return;
   const editable = (typeof canEditCurrent === 'function') ? canEditCurrent() : IS_DM;
   const opts = metamagicKnownCount() > 0 ? METAMAGIC.filter(m => metamagicChosen().includes(m.id)) : [];
   const wl = wildMagicLevel();
-  if (!editable || (!opts.length && wl < 1)) { host.style.display = 'none'; host.innerHTML = ''; return; }
+  if (!editable || (!opts.length && wl < 1)) {
+    hosts.forEach(host => { host.style.display = 'none'; host.innerHTML = ''; });
+    reportEmbedSize();
+    return;
+  }
   const sel = mmPicked(), left = sorceryLeft() + adeptLeft();
   let html = '';
   if (opts.length) {
@@ -6096,6 +6298,11 @@ function renderSorceryBar() {
     if (wl >= 14) html += '<div class="sorc-note">Controlled Chaos: a surge rolls twice and you choose which happens.</div>';
     if (wl >= 18) html += '<div class="sorc-note">Spell Bombardment: applied automatically to spell damage rolls.</div>';
   }
+  hosts.forEach(host => wireSorceryBar(host, html));
+  reportEmbedSize();
+}
+// One host of the bar: its markup, and the listeners on it.
+function wireSorceryBar(host, html) {
   host.innerHTML = html;
   host.style.display = '';
   const s = host.querySelector('.mm-select');
@@ -6194,7 +6401,7 @@ function recentSpellDamage() {
 function openSeekingPop(anchor) {
   const a = recentSpellAttack();
   if (!a) { flashNotice('Seeking Spell rerolls the d20 of your last spell attack — make one first.'); return; }
-  const host = (anchor && anchor.isConnected) ? anchor : (document.querySelector('#sorceryBar .mm-select') || document.body);
+  const host = (anchor && anchor.isConnected) ? anchor : mmAnchor();
   const pop = openFeaturePop(host);
   pop.innerHTML = '<div class="af-pop-title">Seeking Spell — ' + escHtml(a.label) + '</div>' +
     '<div class="af-pop-note">d20 ' + a.kept + (a.mod ? (a.mod > 0 ? ' +' : ' ') + a.mod : '') + ' = ' + a.total + '. Reroll the d20 for 2 points? The new roll stands.</div>' +
@@ -6898,6 +7105,8 @@ function collectAllAttacks() {
         source: 'weapon', name: it.name || 'Weapon', bonus: weaponAttackBonus(it),
         ...weaponAttackDamage(it, chosen ? chosen.am : null),      // damage, dmgType
         ...(ammo ? { ammo } : {}),
+        // Sneak Attack rides on a finesse or ranged weapon (Rogue): its number of d6.
+        sneak: weaponSneakDice(it),
         // Great Weapon Fighting: reroll damage dice at or under this (0 = no reroll).
         reroll: weaponWieldedTwoHanded(it) ? classTraitReroll('weapon.twoHanded.damage') : 0,
         // Divine Smite rides on melee weapon attacks (Paladin 2+).
@@ -6934,6 +7143,11 @@ function collectAllAttacks() {
 
   // 3) Damaging spells (character). Read the same spell fields the chips use.
   if (!isMonster && typeof allSpells !== 'undefined') {
+    // Read once for the whole list — each of these is a search of the page, and a wizard's
+    // list is long: the slots as they stand, the spell attack bonus, the save DC.
+    const slots = slotTableNow();
+    const spellAtk = (document.querySelector('[data-cs="spellAttack"]') || {}).value || '';
+    const saveDc = (document.querySelector('[data-cs="spellSaveDC"]') || {}).value || '';
     SPELL_FIELD_KEYS.forEach(key => {
       const fieldEl = document.querySelector(`[data-cs="${key}"]`);
       if (!fieldEl || !fieldEl.value) return;
@@ -6950,13 +7164,19 @@ function collectAllAttacks() {
         if (sp.roll) extras.push({ title: (sp.rollLabel || 'roll') + ' ' + sp.roll, dice: sp.roll, aux: true, table: sp.rollTable });
         if (!dmg && !heal) return;   // only damaging/healing spells are "attacks"
         const castable = sp.level >= 1;
-        const noSlots = castable && slotRemaining(lvl) <= 0;
+        const noSlots = castable && slots.left[lvl] <= 0;
+        // Out of slots of this level but not of a higher one: the spell stays listed, to
+        // be cast from a higher slot (needsLevel — the card then shows only the level
+        // menu). It is gone from the list only when nothing at or above its level is left.
+        const higher = noSlots && slotLeftAbove(lvl, slots);
         list.push({
           source: 'spell', name: castLabel(sp, lvl),
-          bonus: (sp.attack && /spell attack/i.test(sp.attack)) ? (document.querySelector('[data-cs="spellAttack"]') || {}).value || '' : '',
+          bonus: (sp.attack && /spell attack/i.test(sp.attack)) ? spellAtk : '',
           damage: dmg || '', dmgType: sp.damageType || '', heal: heal || '', save: sp.save || '',
-          extras, spell: sp, castLevel: lvl,
-          disabled: noSlots, disabledReason: noSlots ? 'No spell slots left' : ''
+          extras, spell: sp, castLevel: lvl, needsLevel: higher,
+          // what its card shows beside the buttons: the level menu's choices, the save line
+          levels: castable ? levelChoices(sp.level, lvl, slots) : null, saveNote: spellSaveNote(sp, saveDc),
+          disabled: noSlots && !higher, disabledReason: noSlots && !higher ? 'No spell slots left' : ''
         });
       });
     });
@@ -7061,6 +7281,13 @@ function wireAttackButtons(scope, a) {
   // The arrow / bolt drop-down of a bow or crossbow (it rolls nothing: wired even without dice).
   const ammoSel = scope.querySelector('.hub-ammo');
   if (ammoSel) ammoSel.addEventListener('change', () => setWeaponAmmo(ammoSel.dataset.weapon, ammoSel.value));
+  // The slot level of a spell (it rolls nothing either). The spell's chip follows.
+  const lvlSel = scope.querySelector('.hub-lvl');
+  if (lvlSel && a.spell) lvlSel.addEventListener('change', () => {
+    _spellCastLevel[a.spell.name] = parseInt(lvlSel.value, 10);
+    renderAllSpellChips();
+    refreshAttackHub();
+  });
   if (!window.DiceRoll) return;
   let consumed = false;
   const guardOnce = () => {
@@ -7139,6 +7366,15 @@ function wireAttackButtons(scope, a) {
       return res;
     }});
   });
+
+  // ── Sneak Attack ── the rogue's extra d6s. A crit on this weapon's latest attack
+  // doubles them, as it does the weapon's own dice (the house crit rule, via the roller).
+  const sneakBtn = scope.querySelector('.hub-sneak');
+  if (sneakBtn) DiceRoll.trigger(sneakBtn, { d20: false, who: rollActorName, roll: () => {
+    const crit = (Date.now() - (_lastAtkCrit[critKey(a)] || 0)) < 120000;
+    const res = DiceRoll.rollExpression(a.sneak + 'd6', crit);
+    return { action: 'Sneak Attack — ' + a.name + (crit ? ' — CRIT' : ''), total: res.total, detail: res.detail, extra: a.dmgType || null };
+  }});
 
   // ── Divine Smite ── opens the slot picker (not a direct roll: the slot is a choice).
   const smiteBtn = scope.querySelector('.hub-smite');
@@ -7254,7 +7490,7 @@ function openEmpowerPop(anchor) {
   if (r.empowered) { flashNotice('That roll was already empowered — each die can be rerolled only once.'); return; }
   const cap = Math.max(1, getAbilityMod('cha'));
   const dice = empowerableDice();
-  const host = (anchor && anchor.isConnected) ? anchor : (document.querySelector('#sorceryBar .mm-select') || document.body);
+  const host = (anchor && anchor.isConnected) ? anchor : mmAnchor();
   const pop = openFeaturePop(host);
   const picked = new Set();
   const draw = () => {
@@ -7295,10 +7531,140 @@ function openEmpowerPop(anchor) {
   draw();
 }
 
+// ─── WHAT RIDES ON AN ATTACK ─────────────────────────────────────────────────
+// (2026-12-24: "in the attacks window, we need all mechanics of an attack to be
+// present".) Everything the sheet knows about making an attack or casting a spell is
+// reachable from the attack's own card, in the hub rows and in the ATTACKS window alike:
+//   on the card    the arrow it shoots, the slot level it is cast at, Divine Smite,
+//                  Sneak Attack, the save its targets roll
+//   above the cards (the window's strip, renderAttackMechanics): Metamagic and Wild Magic
+//                  (the same bar as in the Attacks & Spellcasting card), the spell slots
+//                  left, the spell being concentrated on, and what the active conditions
+//                  do to an attack roll (they are applied to the roll without asking).
+
+// Sneak Attack: how many d6 ride on this weapon — a rogue's finesse or ranged weapon.
+// 0 when it cannot apply. (Once a turn, and only with advantage or an ally beside the
+// target: the sheet does not know either, the player does.)
+function weaponSneakDice(w) {
+  const lv = classLevelIn('rogue');
+  if (lv < 1) return 0;
+  return (weaponIsRanged(w) || /finesse/i.test(String((w && w.properties) || ''))) ? sneakAttackDice(lv) : 0;
+}
+// The spell slots as they stand on the sheet: { total, left }, each an array indexed by
+// slot level (1–9; index 0 is unused). One reading serves a whole list of spells: every
+// slot field is a search of the page, and asking per spell made a long spell list slow.
+function slotTableNow() {
+  const total = [0], left = [0];
+  for (let L = 1; L <= 9; L++) { total[L] = slotTotal(L); left[L] = Math.max(0, total[L] - slotUsed(L)); }
+  return { total, left };
+}
+// Is a slot of a HIGHER level than this one left?
+function slotLeftAbove(lvl, slots = slotTableNow()) {
+  for (let L = lvl + 1; L <= 9; L++) if (slots.left[L] > 0) return true;
+  return false;
+}
+// The slot levels the sheet has, with what is left of each: [{ lvl, left, total }].
+function slotsLeftSummary(slots = slotTableNow()) {
+  const out = [];
+  for (let L = 1; L <= 9; L++) if (slots.total[L] > 0) out.push({ lvl: L, left: slots.left[L], total: slots.total[L] });
+  return out;
+}
+// The slot levels a spell can be cast from, lowest first: its own level and every higher
+// one the sheet has slots of — and the level it is set to, whatever the sheet has.
+// [{ lvl, left }]
+function levelChoices(spellLevel, castLevel, slots) {
+  const out = [];
+  for (let L = Math.max(1, spellLevel); L <= 9; L++) if (L === castLevel || slots.total[L] > 0) out.push({ lvl: L, left: slots.left[L] });
+  return out;
+}
+// Why the next attack roll has advantage or disadvantage: { mode, causes } — the names
+// of the active conditions behind conditionAttackMode()'s answer ('normal': none).
+function attackModeCauses() {
+  const mode = conditionAttackMode();
+  if (mode === 'normal') return { mode, causes: [] };
+  const flag = mode === 'disadv' ? 'atkDis' : 'atkAdv';
+  const causes = activeConditions.filter(id => CONDITION_BY_ID[id] && CONDITION_BY_ID[id].mech[flag]).map(id => CONDITION_BY_ID[id].name);
+  if (mode === 'disadv' && exhaustionLevel >= 3) causes.push('Exhaustion ' + exhaustionLevel);
+  return { mode, causes };
+}
+// The level menu of a levelled spell's card: the slot it is cast from, as on its chip.
+// Only levels the sheet has slots of are offered, and one with none left cannot be
+// picked. '' for a cantrip, and when there is nothing to choose.
+function castLevelSelectHtml(a) {
+  const levels = a.levels;        // levelChoices(), worked out when the list was collected
+  if (!levels || (levels.length < 2 && !a.needsLevel)) return '';
+  return '<select class="hub-lvl" title="Cast at level — spends a slot of this level">' +
+    levels.map(c => `<option value="${c.lvl}"${c.lvl === a.castLevel ? ' selected' : ''}${c.lvl === a.castLevel || c.left > 0 ? '' : ' disabled'}>L${c.lvl} · ${c.left} left</option>`).join('') +
+    '</select>';
+}
+
+// The strip at the top of the ATTACKS window. Drawn whenever the cards are, and when a
+// slot, the concentration or a condition changes.
+function renderAttackMechanics() {
+  const slotsEl = document.getElementById('atkMechSlots'), concEl = document.getElementById('atkMechConc'),
+        condEl = document.getElementById('atkMechCond');
+  if (!slotsEl || !concEl || !condEl || !currentSheet) return;
+  const editable = canEditCurrent() && !currentReadOnly;
+  const isMonster = currentSheet.type === 'monster';
+
+  const slots = isMonster ? [] : slotsLeftSummary();
+  slotsEl.style.display = slots.length ? '' : 'none';
+  slotsEl.innerHTML = slots.length
+    ? '<span class="atk-mech-label">Slots</span>' + slots.map(s =>
+        `<span class="atk-slot${s.left ? '' : ' atk-slot-none'}" title="${ordinal(s.lvl)}-level spell slots: ${s.left} of ${s.total} left"><b>L${s.lvl}</b> ${s.left}/${s.total}</span>`).join('')
+    : '';
+
+  const c = isMonster ? null : concentrationNow();
+  concEl.style.display = c ? '' : 'none';
+  concEl.innerHTML = c
+    ? `<span class="atk-conc-mark">◉</span><span class="atk-conc-what">Concentrating on <b>${escHtml(c.spell)}</b></span>` +
+      (editable ? '<button type="button" class="atk-conc-end" title="Stop concentrating — the spell ends">End</button>' : '')
+    : '';
+  const end = concEl.querySelector('.atk-conc-end');
+  if (end) end.addEventListener('click', () => setConcentration(null, { why: 'ended by choice' }));
+
+  const why = attackModeCauses();
+  condEl.style.display = why.mode === 'normal' ? 'none' : '';
+  condEl.className = 'atk-mech-line atk-mech-cond' + (why.mode === 'adv' ? ' atk-cond-adv' : why.mode === 'disadv' ? ' atk-cond-dis' : '');
+  condEl.textContent = why.mode === 'normal' ? ''
+    : 'Attack rolls: ' + (why.mode === 'adv' ? 'advantage' : 'disadvantage') + (why.causes.length ? ' — ' + why.causes.join(', ') : '');
+  reportEmbedSize();
+}
+
+// Embedded in the map tool (EMBED_ATTACKS): tell the host page how tall the window's
+// content is, so its frame can fit it. Measured after the drawing that asked for it.
+// The answer must not depend on how tall the frame is NOW (the list fills the frame, so
+// its box says nothing): it is the strip above the cards plus the cards themselves.
+let _embedSizeRaf = 0;
+function embedContentHeight(aboveCards, cardsHeight, padTop, padBottom) {
+  return Math.ceil(Math.max(0, aboveCards) + Math.max(0, cardsHeight) + (padTop || 0) + (padBottom || 0));
+}
+function reportEmbedSize() {
+  if (!EMBED_ATTACKS || window.parent === window) return;
+  cancelAnimationFrame(_embedSizeRaf);
+  _embedSizeRaf = requestAnimationFrame(() => {
+    const inner = document.querySelector('#atk-panel .atk-panel-inner'), list = document.getElementById('atk-list');
+    // No layout yet (the host keeps the frame in a closed panel): the resize that comes
+    // when it is shown asks again.
+    if (!inner || !list || !inner.offsetHeight) return;
+    const range = document.createRange(); range.selectNodeContents(list);
+    const cs = getComputedStyle(list);
+    const height = embedContentHeight(inner.offsetHeight - list.offsetHeight, range.getBoundingClientRect().height,
+                                      parseFloat(cs.paddingTop) || 0, parseFloat(cs.paddingBottom) || 0);
+    window.parent.postMessage({ type: 'attacks-embed-size', npcId: currentNpcId || '', name: (currentSheet && currentSheet.name) || '', height }, location.origin);
+  });
+}
+if (EMBED_ATTACKS) window.addEventListener('resize', reportEmbedSize);
+
 // Build the roll buttons markup for one attack (shared by table + panel).
 function attackButtonsHtml(a) {
   if (a.disabled) return `<span class="hub-disabled-note">${escHtml(a.disabledReason || 'Unavailable')}</span>`;
   const btns = [];
+  // A levelled spell: the slot it is cast from. With no slot of the chosen level left
+  // (but a higher one), the menu is all there is until another level is picked.
+  const lvlSel = a.source === 'spell' ? castLevelSelectHtml(a) : '';
+  if (lvlSel) btns.push(lvlSel);
+  if (a.needsLevel) return btns.join('') + `<span class="hub-disabled-note">no L${a.castLevel} slot left — pick a higher level</span>`;
   if (a.ammo) btns.push(ammoSelectHtml(a.ammo));   // a bow / crossbow: which arrow / bolt it shoots
   if (a.bonus) btns.push(`<button type="button" class="dr-use-btn hub-atk" title="Roll to hit (${escHtml(a.bonus)})">${escHtml(a.bonus)}</button>`);
   if (a.damage) btns.push(`<button type="button" class="dr-use-btn hub-dmg" title="Roll ${escHtml(a.damage)} ${escHtml(a.dmgType || '')} damage">${escHtml(a.damage)}${a.dmgType ? ' ' + escHtml(a.dmgType) : ''}</button>`);
@@ -7308,8 +7674,12 @@ function attackButtonsHtml(a) {
   if (a.userDamage) btns.push(`<span class="hub-udmg-slot"></span>`);
   if (a.heal) btns.push(`<button type="button" class="dr-use-btn hub-heal" title="Roll healing ${escHtml(a.heal)}">♥ ${escHtml(a.heal)}</button>`);
   if (a.smite) btns.push('<button type="button" class="dr-use-btn hub-smite" title="Divine Smite: spend a spell slot for radiant damage">✦ Smite</button>');
+  if (a.sneak) btns.push(`<button type="button" class="dr-use-btn hub-sneak" title="Sneak Attack: ${a.sneak}d6 more damage, once a turn — when you have advantage on the attack, or an ally of yours is next to the target">⚚ Sneak ${a.sneak}d6</button>`);
   (a.extras || []).forEach(ex => btns.push(`<button type="button" class="dr-use-btn hub-extra" title="Roll ${escHtml(ex.dice)}">${escHtml(ex.title)}</button>`));
-  if (a.save && !a.damage && !a.heal) btns.push(`<span class="hub-save">${escHtml(a.save)}</span>`);
+  // What the targets of a save spell roll ("Dexterity save DC 13"); an entry that is
+  // not a spell keeps its own text.
+  const saveNote = a.spell ? (a.saveNote || '') : ((a.save && !a.damage && !a.heal) ? a.save : '');
+  if (saveNote) btns.push(`<span class="hub-save" title="What the targets roll">${escHtml(saveNote)}</span>`);
   return btns.join('');
 }
 
@@ -7345,14 +7715,24 @@ function ensureAttacksPanel() {
   if (document.getElementById('atk-panel')) return;
   const panel = document.createElement('div');
   panel.id = 'atk-panel';
-  panel.className = 'atk-collapsed';
+  panel.className = EMBED_ATTACKS ? '' : 'atk-collapsed';   // embedded: it IS the page, always open
+  // The strip between the head and the cards: Metamagic / Wild Magic (renderSorceryBar
+  // draws into .atk-mech-mm), then slots, concentration and conditions
+  // (renderAttackMechanics). Each line hides itself when it has nothing to say.
   panel.innerHTML =
     '<button id="atk-handle" title="Show / hide attacks">⚔<span>ATTACKS</span></button>' +
     '<div class="atk-panel-inner">' +
     '  <div class="atk-panel-head"><span>Attacks</span></div>' +
+    '  <div class="atk-mech" id="atk-mech">' +
+    '    <div class="atk-mech-mm" style="display:none"></div>' +
+    '    <div class="atk-mech-line atk-mech-slots" id="atkMechSlots" style="display:none"></div>' +
+    '    <div class="atk-mech-line atk-mech-conc" id="atkMechConc" style="display:none"></div>' +
+    '    <div class="atk-mech-line atk-mech-cond" id="atkMechCond" style="display:none"></div>' +
+    '  </div>' +
     '  <div class="atk-list" id="atk-list"></div>' +
     '</div>';
   document.body.appendChild(panel);
+  renderSorceryBar();   // the new host gets the bar the card already shows
   document.getElementById('atk-handle').addEventListener('click', () => {
     const opening = panel.classList.contains('atk-collapsed');
     panel.classList.toggle('atk-collapsed');
@@ -7368,6 +7748,7 @@ const ATK_FEATURED_PER_CAT = 5;
 
 function renderAttacksPanel(list) {
   ensureAttacksPanel();
+  renderAttackMechanics();
   const box = document.getElementById('atk-list');
   if (!box) return;
   box.innerHTML = '';
@@ -7406,6 +7787,7 @@ function renderAttacksPanel(list) {
     const uses = attackUseCount(a.name);
     card.innerHTML =
       `<div class="atk-card-name"><span class="hub-src">${ATK_SRC_LABEL[a.source] || ''}</span>${escHtml(a.name)}` +
+      (a.spell && isConcentrationSpell(a.spell) ? '<span class="atk-conc-tag" title="Concentration: casting it ends the spell you are holding">◉</span>' : '') +
       (uses ? `<span class="atk-uses" title="Used ${uses}× in the last 100 rolls">×${uses}</span>` : '') +
       `</div>` +
       `<div class="atk-card-btns">${attackButtonsHtml(a)}</div>`;
@@ -7550,6 +7932,7 @@ function applyConditionMechanics() {
   const sheet = document.getElementById('tab-charsheet') || document.body;
   const incap = activeConditions.some(id => CONDITION_BY_ID[id] && CONDITION_BY_ID[id].mech.incap);
   sheet.classList.toggle('sheet-incapacitated', incap);
+  renderAttackMechanics();   // the ATTACKS window names what the conditions do to an attack roll
 }
 
 // Net attack-roll mode implied by active conditions (disadvantage wins over advantage,
@@ -8134,7 +8517,10 @@ function pushOpenSheetToCombat() {
     fetch('/api/combat/combatant/' + encodeURIComponent(currentNpcId), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        attacks: (typeof collectAllAttacks === 'function') ? collectAllAttacks() : [],
+        // (A spell waiting for a higher slot level has no roll buttons on the sheet; the
+        // snapshot's quick cards know nothing of slot levels, so it is sent as unusable.)
+        attacks: (typeof collectAllAttacks === 'function')
+          ? collectAllAttacks().map(a => a.needsLevel ? { ...a, disabled: true, disabledReason: 'No slot of this level left' } : a) : [],
         conditions: activeConditions.slice(),
         hp: info.hp, hpMax: info.hpMax, name: info.name, ac: info.ac
       })
@@ -11045,9 +11431,11 @@ function spellHeal(sp, level) {
 
 // "DEX save DC 15" for a save spell: added to its roll-log line, so the table sees what
 // the targets must roll without opening the sheet.
-function spellSaveNote(sp) {
+// `dcText` — the save DC when the caller has already read it (a whole list of spells);
+// left out, it is read from the page.
+function spellSaveNote(sp, dcText) {
   if (!sp || !sp.save || /varies/i.test(sp.save)) return '';
-  const dc = (document.querySelector('[data-cs="spellSaveDC"]') || {}).value;
+  const dc = dcText !== undefined ? dcText : (document.querySelector('[data-cs="spellSaveDC"]') || {}).value;
   return sp.save + ' save' + (dc ? ' DC ' + dc : '');
 }
 
@@ -11697,8 +12085,9 @@ function connectSSE() {
           loadSidebar();
         }
         // Player assignment changed → refresh Party dragon heads + the open sheet's assign UI.
-        if (data.type === 'assignmentUpdate' && IS_DM) {
-          loadAssignments().then(() => { refreshSidebar(); renderAssignControl(); });
+        if (data.type === 'assignmentUpdate') {
+          if (IS_DM) reloadAssignments();
+          else refreshMyIdentity();
         }
         // Roll log + live-reload ride this one stream (no extra SSE connections).
         if (data.type === 'dr-roll' && window.DiceRoll) DiceRoll.ingestRemote(data.entry);

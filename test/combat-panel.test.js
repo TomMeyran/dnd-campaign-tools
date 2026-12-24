@@ -105,7 +105,8 @@ function table() {
     return (face - 0.5) / sides;
   };
   const diceRoll = load('dice-roll.js', ['rollDie', 'rollN', 'd20Check', 'expressionTerms', 'rollExpression'], { Math: math });
-  const p = load(FILE, ['intFrom', 'dice', '_critPending', 'critKey', 'rollExpression', 'rollToHit', 'rollDamage'], { cfg: { diceRoll }, window: {} });
+  const p = load(FILE, ['intFrom', 'dice', '_critPending', 'critKey', 'rollExpression', 'condName', 'ATK_DIS_CONDITIONS', 'ATK_ADV_CONDITIONS', 'conditionAttackMode',
+    'rollToHit', 'rollDamage'], { cfg: { diceRoll }, window: {} });
   return { p, next: (...list) => { faces.push(...list); }, left: () => faces.length };
 }
 const BITE = { name: 'Bite', source: 'trait', bonus: '+4', damage: '2d6 + 3', dmgType: 'piercing' };

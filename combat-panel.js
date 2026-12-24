@@ -13,6 +13,9 @@
 // The page must also load dice-roll.js: every attack and damage die in this file is rolled
 // by it, so a damage text, advantage and a critical hit mean here what they mean on the sheet.
 // The host feeds SSE 'combat' events by calling window.CombatPanel.ingest(state).
+//
+// The ATTACKS panel shows a sheet's own attacks window in a frame
+// (/npcs/npc_tool.html?npc=<id>&embed=attacks): see "the sheet's own ATTACKS window" below.
 (function () {
   'use strict';
   if (window.CombatPanel && window.CombatPanel._built) return;
@@ -517,7 +520,7 @@
   function closeOthers(keep) {
     const ip = document.getElementById('cp-init-panel'), ap = document.getElementById('cp-atk-panel');
     if (keep !== 'init' && ip) ip.classList.add('cp-collapsed');
-    if (keep !== 'atk' && ap) ap.classList.add('cp-collapsed');
+    if (keep !== 'atk' && ap && !ap.classList.contains('cp-collapsed')) { ap.classList.add('cp-collapsed'); atkPanelToggled(); }
   }
 
   // ── build the docked panels ──
@@ -558,6 +561,7 @@
         const opening = atkP.classList.contains('cp-collapsed');
         atkP.classList.toggle('cp-collapsed');
         if (opening) closeOthers('atk');
+        atkPanelToggled();
       });
     }
   }
@@ -811,18 +815,38 @@
   const _critPending = {};
   const critKey = (npcId, a) => npcId + '|' + (a.name || '') + '|' + (a.source || '');
 
+  // What a creature's conditions do to its attack rolls: { mode, causes }. The same answer
+  // its sheet gives (conditionAttackMode / attackModeCauses in npc_tool.html, from the
+  // atkDis / atkAdv flags of CONDITIONS_5E — a unit test keeps these two lists equal to
+  // those flags). Disadvantage wins over advantage, as there. Exhaustion is not here: the
+  // level decides (3 or more), and the combat state carries the conditions' names only.
+  const ATK_DIS_CONDITIONS = ['blinded', 'frightened', 'poisoned', 'prone', 'restrained'];
+  const ATK_ADV_CONDITIONS = ['invisible'];
+  function conditionAttackMode(conds) {
+    const list = Array.isArray(conds) ? conds : [];
+    const dis = list.filter(id => ATK_DIS_CONDITIONS.includes(id)), adv = list.filter(id => ATK_ADV_CONDITIONS.includes(id));
+    if (dis.length) return { mode: 'disadv', causes: dis.map(condName) };
+    if (adv.length) return { mode: 'adv', causes: adv.map(condName) };
+    return { mode: 'normal', causes: [] };
+  }
+
   // One attack roll. Honours the attack's own crit range (a weapon that crits on 19-20, or a
   // class feature the sheet already counted in) and remembers a crit for the damage roll.
+  // `conds` — the creature's conditions: when no advantage or disadvantage was picked by
+  // hand they decide the roll, and the log says so (a pick made by hand always wins).
   // Returns what the roll log shows, or null while the dice roller is not on the page.
-  function rollToHit(npcId, a, mode, label) {
+  function rollToHit(npcId, a, mode, label, conds) {
     const DR = dice();
     if (!DR) return null;
     const critFrom = parseInt(a.critRange, 10) || 20;
-    const r = DR.d20Check(intFrom(a.bonus), mode, critFrom);
+    const picked = (mode === 'adv' || mode === 'disadv') ? mode : 'normal';
+    const cond = picked === 'normal' ? conditionAttackMode(conds).mode : 'normal';
+    const r = DR.d20Check(intFrom(a.bonus), cond !== 'normal' ? cond : picked, critFrom);
     if (r.crit) _critPending[critKey(npcId, a)] = true; else delete _critPending[critKey(npcId, a)];
     return {
       action: a.name + (label || ' — attack'), total: r.total,
-      detail: r.detail + (r.crit ? (critFrom < 20 ? ' ✦ CRIT (' + critFrom + '-20)' : ' ✦ CRIT') : ''),
+      detail: r.detail + (cond !== 'normal' ? ' (condition: ' + (cond === 'adv' ? 'advantage' : 'disadvantage') + ')' : '') +
+              (r.crit ? (critFrom < 20 ? ' ✦ CRIT (' + critFrom + '-20)' : ' ✦ CRIT') : ''),
       extra: r.crit ? 'Critical hit!' : r.nat1 ? 'Critical miss!' : null
     };
   }
@@ -846,19 +870,134 @@
   }
 
   // ── attacks panel (Part 3) ──
-  // Which combatant's attacks to show:
-  //   player → their own character (MY_ID);
-  //   DM     → the ACTIVE combatant, but only if it's a monster/NPC (empty on player turns).
-  function attacksSubject() {
-    if (!state.combatants.length) return null;
-    if (!IS_DM) {
-      if (!MY_ID) return null;
-      return state.combatants.find(c => slug(c.npcId) === slug(MY_ID)) || null;
-    }
-    if (!state.active) return null;
-    const c = state.combatants[state.activeIdx];
-    if (!c || c.isPlayer) return null;   // DM's panel is empty during player turns
-    return c;
+  //   player → the full attacks window of the sheet they hold (renderAttacksPlayer);
+  //   DM     → every NPC and monster in the order, one row each (renderAttacksDM).
+
+  // ── the sheet's own ATTACKS window, inside this panel ──
+  // The quick cards further down are a SNAPSHOT of a creature's attacks: a bonus and a
+  // damage text. What rides on an attack — the spell slots and the level a spell is cast
+  // at, Metamagic, Divine Smite, Sneak Attack, ammunition, concentration, conditions —
+  // lives on the character sheet. Rather than keep a second, thinner copy of all that
+  // here, the panel shows the sheet's own ATTACKS window in a frame
+  // (npc_tool.html?embed=attacks): the same buttons, the same rules, the same spending.
+  //
+  // ONE frame exists at a time, and it is made only when the panel is open (it loads a
+  // whole sheet). It has to stay where it stands in the page — a frame that is taken out
+  // and put back loads its page again — so the list is never emptied with innerHTML:
+  // clearAtkList() leaves the frame, and CSS `order` puts it in its place among the rows.
+  //
+  // A frame holds a live stream to the server of its own, and over plain http (the DM, on
+  // localhost) a browser gives one address six connections for all its tabs. So the DM's
+  // frame is dropped as soon as nothing shows it (row closed, quick cards chosen, panel
+  // closed). A player's is kept once made: reloading it would forget the Metamagic they
+  // had picked, and players come through the tunnel, where the limit does not apply.
+
+  // The sheets this viewer may open: npcId → { name, type }. Read once, on demand.
+  let _sheets = null, _sheetsAsked = false;
+  const _sheetsRetried = {};   // an id the list did not know: the list is read once more for it
+  function loadSheets() {
+    if (_sheetsAsked) return;
+    _sheetsAsked = true;
+    fetch('/api/npc-sheets').then(r => r.json()).then(d => {
+      const map = {};
+      (d && Array.isArray(d.sheets) ? d.sheets : []).forEach(s => { map[slug(s.npcId)] = { name: s.name || s.npcId, type: s.type || 'character' }; });
+      _sheets = map;
+      renderAttacks();
+    }).catch(() => { _sheetsAsked = false; });
+  }
+  // What is known of a creature's sheet; null when it has none (a monster added straight
+  // from the library) or while the list is still on its way.
+  function sheetInfo(npcId) {
+    const id = slug(npcId);
+    if (!id) return null;
+    if (!_sheets) { loadSheets(); return null; }
+    // A sheet made after the list was read: ask once more, then take "none" for an answer.
+    if (!_sheets[id] && !_sheetsRetried[id]) { _sheetsRetried[id] = true; _sheetsAsked = false; loadSheets(); }
+    return _sheets[id] || null;
+  }
+
+  // The address of a sheet's attacks window. A page opened with a player's ?key= (`search`
+  // is the page's own query string) hands the key on, so the frame is that player too.
+  function embedUrl(npcId, search) {
+    const key = new URLSearchParams(search || '').get('key');
+    return '/npcs/npc_tool.html?npc=' + encodeURIComponent(slug(npcId)) + '&embed=attacks' + (key ? '&key=' + encodeURIComponent(key) : '');
+  }
+  // How tall the frame is made: what its content asks for, within the room the panel has
+  // left — and never under EMBED_MIN, so a cramped panel still shows a card or two (the
+  // window scrolls inside the frame).
+  const EMBED_MIN = 150;
+  function embedHeight(content, room) {
+    const want = Math.max(EMBED_MIN, Math.ceil(Number(content) || 0));
+    return Math.max(EMBED_MIN, Math.min(want, Math.floor(Number(room) || 0)));
+  }
+  // The DM's open row: the full window, or the quick cards? What the DM picked for that
+  // creature, when they did; otherwise the full window for a character sheet (slots,
+  // class features) and the quick cards for a monster. Never the window without a sheet.
+  const _dmFull = {};            // npcId → true / false: the DM's own pick
+  function showsFullWindow(info, picked) {
+    if (!info) return false;
+    if (picked === true || picked === false) return picked;
+    return info.type !== 'monster';
+  }
+
+  let _embed = null;             // the one frame: { el, frame, npcId, content }
+  function embedElFor(npcId) {
+    const id = slug(npcId);
+    if (_embed && _embed.npcId === id) return _embed.el;
+    dropEmbed();
+    const el = document.createElement('div');
+    el.className = 'cp-embed cp-embed-loading';
+    const frame = document.createElement('iframe');
+    frame.className = 'cp-embed-frame';
+    frame.title = 'Attacks';
+    frame.src = embedUrl(id, location.search);
+    el.appendChild(frame);
+    _embed = { el, frame, npcId: id, content: 0 };
+    return el;
+  }
+  function dropEmbed() { if (_embed) { _embed.el.remove(); _embed = null; } }
+  const atkPanelOpen = () => { const p = document.getElementById('cp-atk-panel'); return !!p && !p.classList.contains('cp-collapsed'); };
+  // Size the frame: the panel's ceiling (the CSS: 100vh − 136px − 16px) less its head and
+  // whatever else stands in the list. With many rows the DM's frame keeps a usable
+  // height and the list scrolls instead.
+  function fitEmbed() {
+    if (!_embed || !_embed.el.isConnected || !atkPanelOpen()) return;
+    const list = document.getElementById('cp-atk-list'), head = document.querySelector('#cp-atk-panel .cp-head');
+    let used = (head ? head.offsetHeight : 0) + 16;
+    Array.from(list.children).forEach(ch => { if (ch !== _embed.el) used += ch.offsetHeight + 4; });
+    const room = window.innerHeight - 136 - 16 - used;
+    _embed.frame.style.height = embedHeight(_embed.content, Math.max(room, IS_DM ? 260 : EMBED_MIN)) + 'px';
+  }
+  // The window in the frame says how tall its content is (reportEmbedSize in npc_tool.html).
+  // Only OUR frame is listened to: same address, and the frame's own window.
+  window.addEventListener('message', ev => {
+    if (!_embed || ev.origin !== location.origin || ev.source !== _embed.frame.contentWindow) return;
+    const d = ev.data;
+    if (!d || d.type !== 'attacks-embed-size') return;
+    _embed.content = Number(d.height) || 0;
+    _embed.el.classList.remove('cp-embed-loading');
+    fitEmbed();
+  });
+  window.addEventListener('resize', fitEmbed);
+
+  // Empty the list, leaving the frame where it stands.
+  function clearAtkList(box) {
+    Array.from(box.children).forEach(ch => { if (!_embed || ch !== _embed.el) ch.remove(); });
+  }
+  // Show this sheet's window in the list, at `order` among the list's other children.
+  // `under`: it hangs from the DM's row above it, drawn as that row's body.
+  function placeEmbed(box, npcId, order, under) {
+    const el = embedElFor(npcId);
+    el.style.order = String(order);
+    el.classList.toggle('cp-embed-under', !!under);
+    if (el.parentNode !== box) box.appendChild(el);
+    fitEmbed();
+  }
+  // The ATTACKS panel was opened or closed — by its handle, or by the other panel taking
+  // its place. Opening is what makes the frame; closing ends the DM's (see above).
+  function atkPanelToggled() {
+    if (IS_DM && !atkPanelOpen()) dropEmbed();
+    renderAttacks();
   }
 
   // ── attack-usage ranking (mirrors the NPC tool) ──
@@ -906,39 +1045,67 @@
     if (!box) return;
 
     /* The DM sees EVERY non-player combatant as a collapsed row, so any NPC or
-       monster is one click away regardless of whose turn it is. Players keep the
-       single-subject view: they only ever act as their own character. */
+       monster is one click away regardless of whose turn it is. A player sees the
+       attacks window of their own sheet. */
+    box.classList.toggle('cp-atk-solo', !IS_DM);
     if (IS_DM) { renderAttacksDM(box, title); return; }
+    renderAttacksPlayer(box, title);
+  }
 
-    const subj = attacksSubject();
-    if (title) title.textContent = subj ? subj.name : 'Attacks';
-    // Load this subject's usage window on demand (re-renders when it arrives).
-    if (subj && subj.npcId && _atkUsageFor !== slug(subj.npcId)) { loadAtkUsage(slug(subj.npcId)); }
-    box.innerHTML = '';
-    const usable = subj ? (subj.attacks || []).filter(a => !a.disabled) : [];
-    if (!usable.length) {
-      box.innerHTML = '<div class="cp-empty">' + (subj ? 'No attacks available.' : 'Your attacks appear here in combat.') + '</div>';
+  /* A player: the full attacks window of the sheet they hold — in a fight or out of one,
+     the sheet is theirs to roll from. Holding several (a PC and what belongs to it), a
+     menu on top picks which; the PC (MY_ID) comes first. */
+  let _playerPick = '';
+  function renderAttacksPlayer(box, title) {
+    clearAtkList(box);
+    if (!MY_IDS.length) {
+      dropEmbed();
+      if (title) title.textContent = 'Attacks';
+      box.appendChild(elText('div', 'cp-empty', 'Your attacks appear here once a character is linked to you.'));
       return;
     }
-    renderAttackCards(box, subj, usable);
+    if (!MY_IDS.includes(_playerPick)) _playerPick = MY_IDS.includes(slug(MY_ID)) ? slug(MY_ID) : MY_IDS[0];
+    if (!_sheets) loadSheets();                      // the names, for the title and the menu
+    const nameOf = id => {
+      const s = _sheets && _sheets[id], c = state.combatants.find(x => slug(x.npcId) === id);
+      return (s && s.name) || (c && c.name) || '';
+    };
+    if (title) title.textContent = nameOf(_playerPick) || 'Attacks';
+    if (MY_IDS.length > 1) {
+      const sel = document.createElement('select');
+      sel.className = 'cp-atk-pick'; sel.title = 'Whose attacks';
+      sel.style.order = '0';
+      MY_IDS.forEach(id => {
+        const o = document.createElement('option');
+        o.value = id; o.textContent = nameOf(id) || id; o.selected = id === _playerPick;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', () => { _playerPick = sel.value; renderAttacks(); });
+      box.appendChild(sel);
+    }
+    // Made when the panel is first opened, not before; after that it stays (see above).
+    if (atkPanelOpen() || (_embed && _embed.npcId === _playerPick)) placeEmbed(box, _playerPick, 1, false);
+    else dropEmbed();
   }
 
   /* DM view: one collapsible row per NPC/monster in the initiative order.
      Rows start closed; clicking one opens it and closes the rest. */
   function renderAttacksDM(box, title) {
     if (title) title.textContent = 'Attacks';
-    box.innerHTML = '';
+    clearAtkList(box);
 
     const foes = state.combatants.filter(c => !c.isPlayer);
     if (!foes.length) {
-      box.innerHTML = '<div class="cp-empty">No NPCs or monsters in the initiative order.</div>';
+      dropEmbed();
+      box.appendChild(elText('div', 'cp-empty', 'No NPCs or monsters in the initiative order.'));
       return;
     }
 
     // Keep the open row valid if that creature left the fight.
     if (_atkOpenFor && !foes.some(c => slug(c.npcId) === _atkOpenFor)) _atkOpenFor = '';
+    let framed = false;          // is some row showing the sheet's full window?
 
-    foes.forEach(c => {
+    foes.forEach((c, i) => {
       const id = slug(c.npcId);
       const open = _atkOpenFor === id;
       const usable = (c.attacks || []).filter(a => !a.disabled);
@@ -946,6 +1113,7 @@
 
       const row = document.createElement('div');
       row.className = 'cp-atk-row' + (open ? ' cp-atk-open' : '') + (isActive ? ' cp-atk-turn' : '');
+      row.style.order = String(i * 2);     // the frame of an open row takes the odd place after it
 
       const head = document.createElement('button');
       head.type = 'button';
@@ -968,12 +1136,38 @@
       if (open) {
         const body = document.createElement('div');
         body.className = 'cp-atk-rowbody';
-        if (!usable.length) body.innerHTML = '<div class="cp-empty">No attacks available.</div>';
+        // A creature with a sheet: the sheet's own window, or the quick cards (a switch).
+        const info = sheetInfo(id);
+        const full = showsFullWindow(info, _dmFull[id]);
+        if (info) body.appendChild(modeSwitch(id, full));
+        if (full) {
+          row.classList.add('cp-atk-framed');
+          if (atkPanelOpen()) { placeEmbed(box, id, i * 2 + 1, true); framed = true; }
+        }
+        else if (!usable.length) body.appendChild(elText('div', 'cp-empty', 'No attacks available.'));
         else renderAttackCards(body, c, usable);
         row.appendChild(body);
       }
       box.appendChild(row);
     });
+    if (!framed) dropEmbed();
+    else fitEmbed();             // the rows around the frame are in place now
+  }
+
+  // The switch on the DM's open row: the sheet's full window, or the quick cards.
+  function modeSwitch(id, full) {
+    const wrap = document.createElement('div');
+    wrap.className = 'cp-atk-modes';
+    [['Full window', true, 'The sheet\'s own attacks window: spell slots and levels, Metamagic, smites, Sneak Attack, ammunition, concentration, conditions'],
+     ['Quick cards', false, 'Only the to-hit and damage buttons']].forEach(([label, value, tip]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cp-atk-mode' + (value === full ? ' cp-on' : '');
+      b.textContent = label; b.title = tip;
+      b.addEventListener('click', () => { if (value !== full) { _dmFull[id] = value; renderAttacks(); } });
+      wrap.appendChild(b);
+    });
+    return wrap;
   }
 
   // Build the ranked attack cards for one creature into `box`. Shared by the DM's
@@ -981,6 +1175,14 @@
   function renderAttackCards(box, subj, usable) {
     const who = subj.name;
     const npcId = subj.npcId ? slug(subj.npcId) : '';
+    // What the creature's conditions do to an attack roll — said once on top, and applied
+    // to every to-hit roll below that has no mode picked by hand.
+    const conds = subj.conditions;
+    const cm = conditionAttackMode(conds);
+    if (cm.mode !== 'normal') {
+      box.appendChild(elText('div', 'cp-atk-cond cp-atk-cond-' + cm.mode,
+        'Attack rolls: ' + (cm.mode === 'adv' ? 'advantage' : 'disadvantage') + ' — ' + cm.causes.join(', ')));
+    }
 
     // rank each category by usage, feature top-N, keep the rest (original order)
     const cats = { weapon: [], spell: [], trait: [] };
@@ -1058,7 +1260,7 @@
           DR.trigger(b, { d20: true, who: () => who, roll: (mode) => {
             _atkMode[a.name] = mode;      // remember adv/dis so it STICKS across panel re-renders
             if (tracked === 'atk') recordAtkUse(npcId, a);
-            return rollToHit(npcId, a, mode);
+            return rollToHit(npcId, a, mode, null, conds);
           }});
           // The panel re-renders on every combat update (new button element each time), so
           // re-apply this attack's remembered adv/dis mode + its green/red colour after wiring.
@@ -1070,7 +1272,7 @@
         } else {
           // The dice roller was not on the page yet when this card was drawn (see dice()): a
           // click still rolls once it is there, only without the advantage picker.
-          b.addEventListener('click', () => { const r = rollToHit(npcId, a); if (!r) return; if (tracked === 'atk') recordAtkUse(npcId, a); emitRoll(who, r.action, r.total, r.detail, r.extra); });
+          b.addEventListener('click', () => { const r = rollToHit(npcId, a, null, null, conds); if (!r) return; if (tracked === 'atk') recordAtkUse(npcId, a); emitRoll(who, r.action, r.total, r.detail, r.extra); });
         }
         btns.appendChild(b);
       }
@@ -1226,7 +1428,7 @@
     // token right-click uses this), rolling its initiative like the "+ Add" picker does.
     addCombatant: addCombatantById,
     hasCombatant: function (npcId) { return state.combatants.some(function (c) { return c.npcId === npcId; }); },
-    _internal: { normalize, sortCombat, step, startCombat, endCombat, removeCombatant, isLiving, attacksSubject }
+    _internal: { normalize, sortCombat, step, startCombat, endCombat, removeCombatant, isLiving }
   });
 
   // A pointy-top hexagon with a T inside — the token marker on an initiative row.
@@ -1372,6 +1574,30 @@
     '.cp-atk-count{font-family:Crimson Pro,serif;font-size:.62rem;color:#8a6a4a;background:#2a1c0e;' +
       'border-radius:8px;padding:0 6px;flex-shrink:0}',
     '.cp-atk-rowbody{padding:6px;display:flex;flex-direction:column;gap:6px}',
+    // The switch on an open row (full window / quick cards).
+    '.cp-atk-modes{display:flex;gap:4px}',
+    '.cp-atk-mode{flex:1;background:#1a1108;color:#a07850;border:1px solid #34220f;border-radius:3px;font-family:Cinzel,serif;' +
+      'font-size:.58rem;letter-spacing:.05em;padding:3px 0;cursor:url(\'/art/link.cur\'), pointer}',
+    '.cp-atk-mode:hover{color:#e8c9a0}',
+    '.cp-atk-mode.cp-on{background:#3a2a10;color:#f0d68a;border-color:#6a4a10;cursor:default}',
+    // The sheet's own attacks window, in a frame. flex-shrink:0 — the wrapper clips, so a
+    // flex column would otherwise squeeze it to nothing before it let the list scroll.
+    '.cp-embed{position:relative;flex-shrink:0;border:1px solid #34220f;border-radius:4px;background:#17100a;overflow:hidden}',
+    '.cp-embed-frame{display:block;width:100%;height:' + EMBED_MIN + 'px;border:0;background:#17100a;color-scheme:dark}',
+    '.cp-embed-loading::after{content:"Opening the sheet\\2026";position:absolute;inset:0;display:flex;align-items:center;' +
+      'justify-content:center;background:#17100a;color:#8a7040;font-size:.72rem;font-style:italic}',
+    // Under the DM's open row it is drawn as that row's body (the list's 4px gap closed).
+    '.cp-atk-row.cp-atk-framed{border-bottom-left-radius:0;border-bottom-right-radius:0}',
+    '.cp-embed.cp-embed-under{margin-top:-5px;border-top:none;border-radius:0 0 4px 4px}',
+    // A player's panel is the window alone: no second padding or border around it.
+    '#cp-atk-list.cp-atk-solo{padding:0;gap:0}',
+    '.cp-atk-solo .cp-embed{border:none;border-radius:0}',
+    '.cp-atk-pick{flex-shrink:0;margin:6px 6px 2px;background:#2a1e0c;color:#e8c96a;border:1px solid #6a4a10;border-radius:4px;' +
+      'font-family:Cinzel,serif;font-size:.7rem;padding:4px 6px}',
+    // What the creature's conditions do to its attack rolls (quick cards).
+    '.cp-atk-cond{font-size:.66rem;border-radius:4px;padding:3px 7px;border:1px solid #4a3a1a;color:#c8a870;background:#1f170b}',
+    '.cp-atk-cond.cp-atk-cond-disadv{border-color:#6a2a2a;color:#f0a090;background:rgba(150,40,40,.14)}',
+    '.cp-atk-cond.cp-atk-cond-adv{border-color:#2a6a3a;color:#a8e8b0;background:rgba(40,150,70,.14)}',
     // attacks panel cards
     '.cp-atk-card{background:#22160d;border:1px solid #34220f;border-left:3px solid #7a4a2a;border-radius:4px;padding:6px 8px}',
     '.cp-atk-card.cp-atk-weapon{border-left-color:#b06a2a}.cp-atk-card.cp-atk-trait{border-left-color:#8a5ac8}.cp-atk-card.cp-atk-spell{border-left-color:#3a6ad0}',

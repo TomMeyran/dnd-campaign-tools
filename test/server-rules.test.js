@@ -327,3 +327,20 @@ test('an attack list is capped and a broken one becomes empty', () => {
   assert.deepStrictEqual(Object.keys(extras[0]).sort(), ['dice', 'title']);
   assert.strictEqual(extras[0].title.length, 40);
 });
+
+// ── the catalogue a new database starts with ─────────────────────────────────
+const { DEFAULT_EQUIPMENT } = load(FILE, ['DEFAULT_EQUIPMENT']);
+
+test('homebrew: arrows and bolts are named by their head, so the catalogue has no plain ones', () => {
+  const names = plain(DEFAULT_EQUIPMENT.utility).map(i => i.name);
+  assert.ok(names.includes('Steel Arrows (20)') && names.includes('Steel Crossbow Bolts (20)'), 'the ordinary ones are the steel ones');
+  assert.deepStrictEqual(names.filter(n => /^(arrows?|crossbow bolts?)( \(\d+\))?$/i.test(n)), [], 'no item is called just "Arrows" or "Crossbow Bolts"');
+});
+
+test('every catalogue item has a name, and no two of a list share one', () => {
+  for (const cat of ['weapons', 'armor', 'utility']) {
+    const names = plain(DEFAULT_EQUIPMENT[cat]).map(i => i.name);
+    assert.ok(names.every(n => typeof n === 'string' && n.trim()), cat + ': an item without a name');
+    assert.deepStrictEqual(names.filter((n, i) => names.indexOf(n) !== i), [], cat + ': a name twice');
+  }
+});

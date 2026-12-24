@@ -65,6 +65,13 @@ test('a bundle says how many pieces one of it holds', () => {
   assert.deepStrictEqual(read('Crossbow Bolts (20)'), ['bolt', 'steel', false, 20]);
 });
 
+test('the catalogue bundles are the steel ones by name, and open into single steel pieces', () => {
+  assert.deepStrictEqual(read('Steel Arrows (20)'), ['arrow', 'steel', false, 20]);
+  assert.deepStrictEqual(read('Steel Crossbow Bolts (20)'), ['bolt', 'steel', false, 20]);
+  assert.strictEqual(ammoItemName(ammoOf({ name: 'Steel Arrows (20)' })), 'Arrow (steel tip)');
+  assert.strictEqual(ammoItemName(ammoOf({ name: 'Steel Crossbow Bolts (20)' })), 'Crossbow Bolt (steel tip)');
+});
+
 test('things that only have the word in their name are not ammunition', () => {
   for (const name of ['Case, Crossbow Bolt', 'Quiver of Arrows', 'Bolt of Cloth', 'Scroll of Fire Bolt', 'Arrowhead Necklace', 'Rope', '']) {
     assert.strictEqual(read(name), null, name);

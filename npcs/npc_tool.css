@@ -145,6 +145,13 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder {
 .assign-select { background: #241a0c; color: var(--ink2); border: 1px solid rgba(200,110,30,0.4); border-radius: 3px; font-size: 0.78rem; padding: 1px 4px; }
 .assign-remove-btn { background: none; border: 1px solid rgba(200,80,60,0.5); color: #d08070; border-radius: 3px; font-size: 0.7rem; padding: 0 5px; cursor: url('/art/link.cur'), pointer; line-height: 1.5; }
 .assign-remove-btn:hover { background: rgba(200,80,60,0.15); color: #f0a090; }
+/* "make PC": turns a character sheet that belongs to a player's PC into that PC. */
+.assign-pc-btn { background: none; border: 1px solid rgba(230,184,79,0.55); color: #e6b84f; border-radius: 3px; font-size: 0.7rem; padding: 0 6px; cursor: url('/art/link.cur'), pointer; line-height: 1.5; }
+.assign-pc-btn:hover { background: rgba(230,184,79,0.15); }
+/* In the Party list, what belongs to a PC is set in underneath it. */
+.npc-btn.npc-btn-under { padding-left: 3.2rem; }
+.npc-btn.npc-btn-under .npc-btn-img,
+.npc-btn.npc-btn-under .npc-btn-placeholder { width: 26px; height: 26px; }
 /* Per-note author tag: DM-written notes stay "DM Note"; a player's own are just "Note". */
 .note-author { flex-shrink: 0; font-family: 'Cinzel', serif; font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 2px; align-self: center; }
 .note-author-dm { color: #e6b84f; background: rgba(200,110,30,0.16); border: 1px solid rgba(200,110,30,0.4); }
@@ -514,6 +521,57 @@ textarea.cs-input { resize: vertical; min-height: 70px; field-sizing: content; }
 /* "Most used" / "More attacks" section dividers in the attacks panel */
 .atk-section-head { font-family: 'Cinzel', serif; font-size: .58rem; letter-spacing: .1em; text-transform: uppercase; color: #a07850; padding: 4px 2px 2px; border-bottom: 1px solid #34220f; margin-top: 2px; }
 .atk-section-head.atk-section-more { color: #7a5a3a; margin-top: 6px; }
+
+/* The strip above the cards: what bears on the next attack or cast and is not one
+   attack's own button — Metamagic / Wild Magic (renderSorceryBar), slots, concentration,
+   conditions (renderAttackMechanics). Dark, like the window; each line hides when empty. */
+.atk-mech { background: #1b120a; border-bottom: 1px solid #34220f; }
+.atk-mech-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 8px; font-size: .68rem; color: #c9a77c; border-top: 1px solid #2a1b0e; }
+.atk-mech-label { font-family: 'Cinzel', serif; font-size: .56rem; letter-spacing: .1em; text-transform: uppercase; color: #a07850; margin-right: 2px; }
+.atk-slot { border: 1px solid #5a3a1c; border-radius: 8px; padding: 0 6px; background: #2a1b0e; color: #e8c9a0; white-space: nowrap; }
+.atk-slot b { color: #f0b46a; font-weight: 700; }
+.atk-slot.atk-slot-none { opacity: .45; }
+.atk-conc-mark { color: #a88ae8; }
+.atk-conc-what { flex: 1 1 auto; min-width: 0; }
+.atk-conc-end { border: 1px solid #5a3a1c; border-radius: 3px; background: none; color: #e8c9a0; font-family: 'Cinzel', serif; font-size: .58rem; padding: 1px 7px; cursor: url('/art/link.cur'), pointer; }
+.atk-conc-end:hover { background: rgba(192,82,42,.25); border-color: #c0522a; }
+.atk-mech-cond.atk-cond-dis { color: #f0a090; }
+.atk-mech-cond.atk-cond-adv { color: #a8e0a0; }
+.atk-conc-tag { color: #a88ae8; margin-left: 4px; font-size: .7rem; }
+/* The Metamagic / Wild Magic bar inside the window: the card's own markup on the dark ground. */
+.atk-mech-mm { padding: 5px 8px; }
+.atk-mech-mm .mm-row { gap: 4px; }
+.atk-mech-mm .mm-label { flex: 1 0 100%; min-width: 0; color: #a07850; font-size: .56rem; }
+.atk-mech-mm .mm-ctl { flex: 1 1 auto; min-width: 0; }
+.atk-mech-mm .mm-select { flex: 1 1 auto; min-width: 0; background: #2e1f12; border-color: #5a3a1c; color: #e8c9a0; font-size: .72rem; }
+.atk-mech-mm .mm-x, .atk-mech-mm .mm-type { background: #2e1f12; border-color: #5a3a1c; color: #e8c9a0; }
+.atk-mech-mm .mm-type { font-size: .7rem; }
+.atk-mech-mm .mm-cost { background: #17302d; color: #7fe0d4; }
+.atk-mech-mm .mm-pts { color: #a07850; font-size: .64rem; }
+.atk-mech-mm .mm-hint { color: #7fe0d4; font-size: .66rem; }
+.atk-mech-mm .sorc-note { display: block; color: #a07850; font-size: .62rem; }
+.atk-mech-mm .wm-wait { color: #c8a8f0; font-size: .74rem; }
+.atk-mech-mm .wm-surge-btn { margin: 0; font-size: .66rem; padding: 4px 8px; }
+/* On a card: the slot level of a spell, and the rogue's Sneak Attack. */
+.hub-lvl { font-family: 'Crimson Pro', serif; font-size: 0.74rem; color: var(--ink2); background: rgba(255,255,255,0.55); border: 1px solid var(--parchment3); border-radius: 3px; padding: 1px 2px; cursor: url('/art/link.cur'), pointer; }
+.hub-lvl:focus { outline: none; border-color: var(--orange); }
+.atk-card-btns .hub-lvl { background: #2e1f12; border-color: #5a3a1c; color: #e8c9a0; }
+.atk-card-btns .hub-disabled-note { color: #f0a090; }
+.hub-sneak { background: #ddd5ee; border-color: #7a5ac0; color: #3a2470; font-weight: 700; }
+.hub-sneak:hover { background: #e9e3f5; }
+
+/* ?embed=attacks — the page inside the map tool's ATTACKS window: only the attacks
+   window shows, filling the frame. The sheet under it stays loaded (its rules run the
+   buttons) but is not painted, and the page's other docked panels are left out — the
+   map tool has its own. */
+html.embed-attacks, html.embed-attacks body { overflow: hidden; background: #17100a; }
+html.embed-attacks .site-header, html.embed-attacks .app { visibility: hidden; }
+html.embed-attacks #atk-panel { top: 0; left: 0; right: 0; bottom: 0; z-index: 4050; display: block; transform: none; }
+html.embed-attacks #atk-handle, html.embed-attacks .atk-panel-head { display: none; }
+html.embed-attacks .atk-panel-inner { width: 100%; height: 100%; max-height: none; border: none; border-radius: 0; box-shadow: none; }
+html.embed-attacks .atk-list { flex: 1 1 auto; }
+html.embed-attacks #dr-panel, html.embed-attacks #init-panel, html.embed-attacks .slot-diff-popup, html.embed-attacks .song-prompt { display: none !important; }
+html.embed-attacks .af-pop { max-width: calc(100vw - 12px); }
 
 /* "In combat" toggle — next to the NPC/monster name (DM only). */
 .in-combat-toggle { display: inline-flex; align-items: center; gap: 5px; font-family: 'Crimson Pro', serif; font-size: 0.72rem; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink3); cursor: url('/art/link.cur'), pointer; white-space: nowrap; flex-shrink: 0; padding: 2px 6px; border: 1px solid var(--parchment3); border-radius: 3px; background: var(--parchment2); }
@@ -1134,6 +1192,18 @@ select.cs-input:disabled { opacity: 1; color: var(--ink3); cursor: url('/art/poi
 .insp-btn.insp-has:hover  { background: #3a8340; }
 .insp-btn.insp-has:active { background: #245227; }
 .insp-btn:disabled { opacity: 1; }   /* grey is the signal, not a faded look */
+
+/* The level reroll of a player's PC: a golden d20 beside the inspiration dice, set off
+   by a thin rule. Grey once spent; gold again at the next level. */
+.lvl-reroll-wrap { display: inline-flex; align-items: center; margin-left: 0.3rem; padding-left: 0.45rem; border-left: 1px solid var(--parchment3); }
+.lvl-reroll { background: none; border: none; padding: 0; line-height: 0; cursor: url('/art/link.cur'), pointer; }
+.lvl-reroll svg { width: 30px; height: 30px; display: block; filter: drop-shadow(0 0 3px rgba(230,184,79,0.8)); transition: transform .12s ease, filter .2s ease, opacity .2s ease; }
+.lvl-reroll .lr-body  { stroke: #6b4a05; stroke-width: 1.4; stroke-linejoin: round; }
+.lvl-reroll .lr-edges { fill: none; stroke: #7a5606; stroke-width: 0.9; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
+.lvl-reroll text { font-family: 'Cinzel', serif; font-size: 9.5px; font-weight: 700; fill: #4a3203; }
+.lvl-reroll:hover svg { transform: scale(1.1) rotate(-8deg); }
+.lvl-reroll.spent { cursor: default; }
+.lvl-reroll.spent svg, .lvl-reroll.spent:hover svg { filter: grayscale(1) brightness(0.85); opacity: 0.65; transform: none; }
 
 /* The two rest buttons, inside their frame (each opens the Rest window). */
 .rest-row { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
