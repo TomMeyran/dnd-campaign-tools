@@ -104,11 +104,13 @@ test('every spelling that used to leak the secret files is refused, for players 
     '/server.js', '/server%2Ejs', '/%73erver.js', '//server.js', '/npcs/%2e%2e/server.js', '/server.js.', '/server.js%20', '/server.js::$DATA',
     '/server.js.bak-v2', '/server.js.bak%2Dv2',
     '/map_data.db', '/map_data%2Edb', '/map_data.d%62', '/map_tool/map_data%2Edb', '/map_data.db::$DATA',
-    '/specificUser.js', '/specificUser%2Ejs', '/SPECIF~1.JS', '/specificUser.js::$DATA',
-    '/wild-magic.js', '/wild-magic%2Ejs', '/WILD-M~1.JS', '/wild_magic_table.md', '/wild_magic_table%2Emd',
+    '/specificUser.js', '/specificUser%2Ejs', '/specificUser.js::$DATA',
+    '/wild-magic.js', '/wild-magic%2Ejs', '/wild_magic_table.md', '/wild_magic_table%2Emd',
     '/secrets.local.ps1', '/secrets.local%2Eps1', '/start%2Eps1', '/server.log', '/server%2Elog',
     '/package.json', '/package%2Ejson', '/node_modules/express/index.js', '/node_modules%2Fexpress%2Findex.js', '/.server.lock',
   ];
+  // A short alias is a way in only where the disk makes them; elsewhere it names no file at all.
+  if (hasShortNames) leaks.push('/SPECIF~1.JS', '/WILD-M~1.JS');
   for (const url of leaks) {
     assert.strictEqual(asPlayer(url), 403, url + ' (player)');
     assert.strictEqual(asDm(url), 403, url + ' (DM)');
