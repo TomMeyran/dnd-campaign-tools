@@ -113,6 +113,10 @@ test.before(async () => {
     stdio: 'ignore',
   });
   await waitForServer();
+  // A server that could not take the port exits at once. Whatever answered then was some
+  // other program already listening there, and testing that would prove nothing.
+  await wait(300);
+  if (child.exitCode !== null) throw new Error(`port ${PORT} is in use: stop the server that holds it and run again`);
 });
 
 test.after(async () => {
@@ -162,11 +166,20 @@ test('the database edit tool page is served', async () => {
 test('server-side files are never served, whoever asks', async () => {
   // The web root holds the server's own source, its config and the database. The
   // static handler must refuse them even to the DM (this test runs as the DM).
-  for (const p of ['/server.js', '/specificUser.js', '/package.json', '/map_data.db', '/map_tool/map_data.db', '/README.md', '/.gitignore']) {
+  for (const p of ['/server.js', '/specificUser.js', '/package.json', '/map_data.db', '/map_tool/map_data.db', '/README.md', '/.gitignore',
+    '/wild-magic.js', '/wild_magic_table.md', '/wild_magic_table%2Emd']) {
     const r = await get(p);
     assert.ok(r.status === 403 || r.status === 404, `${p} answered ${r.status}`);
-    assert.ok(!/require\(|"dependencies"|SQLite format/.test(r.body), `${p} leaked its content`);
+    assert.ok(!/require\(|"dependencies"|SQLite format|Main table/.test(r.body), `${p} leaked its content`);
   }
+});
+
+test('the Wild Magic surge table is loaded, and stays on the server', async () => {
+  const r = await get('/api/wild-magic/state');
+  assert.strictEqual(r.status, 200);
+  const state = JSON.parse(r.body);
+  assert.strictEqual(state.tableReady, true, 'the demo table should parse');
+  assert.ok(!/cloud|Main table/i.test(r.body), 'the state must not carry any of the table');
 });
 
 test('tunnel-url API returns JSON (null when no tunnel)', async () => {

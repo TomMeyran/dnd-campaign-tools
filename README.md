@@ -55,6 +55,10 @@ configuration and no real campaign data.
 - **Shared dice roller** — d20 checks with advantage/disadvantage and damage
   expressions (`2d6+3`), usable from any tool, with a roll log that every tool
   shows live and that survives a restart; the DM can roll hidden.
+- **Wild Magic surges** — rolled on the server from a table the DM keeps in a
+  Markdown file (`wild_magic_table.md`; the bundled one is a small invented
+  demo). The table never reaches a browser: a player asks, the DM approves, and
+  only the one result is shown, with a follow-up button when it chains on.
 - **House rules as data** — the sheet carries the author's own table rules
   (rests, hit dice, drinking, special arrowheads). They sit in a few tables in
   `npcs/npc_tool.html` and are easy to swap for your own.
@@ -114,15 +118,25 @@ See [HOW_TO_RUN.txt](HOW_TO_RUN.txt) for more detail.
 ## Tests
 
 ```bash
-npm test           # node --test — boots the server and checks the core routes
+npm test             # every test file in test/
+npm test -- dice     # only the files whose name contains "dice"
 ```
 
-The suite spawns the real server on a throwaway port, on a **copy** of the demo
-database, and asserts that the pages, scripts, JSON APIs and seeded data all
-respond correctly, that server-side files are never served, and that a dropped
-event stream is replayed correctly. It uses only Node's built-in test runner — no
-extra dependencies — and leaves the repository untouched. CI runs it on Node 18,
-20, and 22 via GitHub Actions.
+About 430 tests, in two kinds:
+
+- **Unit tests** (`test/*.test.js`) — the rules arithmetic of the sheet, the dice,
+  the combat panel, map geometry, the server's own rules (permissions, the
+  download gate, the write journal). The tools are single-file pages with no
+  module system, so `test/helpers/source.js` lifts the named functions out of a
+  page's source and runs them in a sandbox; nothing in the tools exists only for
+  the tests.
+- **Smoke tests** (`test/smoke.test.js`) — spawn the real server on a throwaway
+  port, on a **copy** of the demo database, and assert that the pages, scripts,
+  JSON APIs and seeded data all respond correctly, that server-side files are
+  never served, and that a dropped event stream is replayed correctly.
+
+Everything uses Node's built-in test runner — no extra dependencies — and leaves
+the repository untouched. CI runs it on Node 18, 20, and 22 via GitHub Actions.
 
 Three environment variables exist for testing: `CAMPAIGN_DB_FILE` (use another
 database file), `CAMPAIGN_LOG_FILE` (write the log elsewhere) and
